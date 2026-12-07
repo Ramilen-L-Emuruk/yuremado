@@ -11,8 +11,9 @@ import { settleI18n } from '../test-utils/settleI18n'
 
 vi.mock('./messages/ko', () => { throw new Error('読み込みの失敗を作る') })
 
-// 英語の辞書を先に一度読んでおく。初回の変換の待ちをテスト本体に載せないため
+// 英語の辞書と読み上げの語表を先に一度読んでおく。初回の変換の待ちをテスト本体に載せないため（loadMessages は語表も一緒に待つ）
 await import('./messages/en')
+await import('./speech/en')
 
 function Probe() {
   return <span data-testid="probe">{`${useLocale()}:${useMessages().nav.earthquake}`}</span>

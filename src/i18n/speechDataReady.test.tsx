@@ -73,6 +73,10 @@ const { useSpeechLocaleDecision } = await import('../hooks/useSpeechLocale')
 const { __resetSpeechWordsForTest } = await import('./speechWords')
 const { en } = await import('./messages/en')
 const { log } = await import('../utils/logger')
+// 言語を韓国語へ変えるテストが、配り役の中で韓国語の辞書と読み上げの語表を初めて読む（loadMessages が両方を待つ）。
+// 本体の中で読むと、全ファイルを並べて流したときにその変換の待ちが waitFor の上限（1 秒）を超えて落ちるので、ここで先に読んでおく
+await import('./messages/ko')
+await import('./speech/ko')
 
 function Probe() {
   const d = useSpeechLocaleDecision()
