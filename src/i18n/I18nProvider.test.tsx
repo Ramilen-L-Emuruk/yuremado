@@ -9,8 +9,9 @@ import { IconNav } from '../components/IconNav'
 import { loadMessages } from './messages'
 import { settleI18n } from '../test-utils/settleI18n'
 
-// 英語の辞書を先に一度読んでおく。初回の変換の待ちをテスト本体に載せないため
+// 英語の辞書と読み上げの語表を先に一度読んでおく。初回の変換の待ちをテスト本体に載せないため（loadMessages は語表も一緒に待つ）
 await import('./messages/en')
+await import('./speech/en')
 
 function Probe() {
   const m = useMessages()

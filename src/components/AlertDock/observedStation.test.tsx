@@ -8,8 +8,9 @@ import { I18nProvider } from '../../i18n/I18nProvider'
 import { settleI18n } from '../../test-utils/settleI18n'
 import type { TsunamiDockItem } from '../../utils/alertDock'
 
-// 英語の辞書を先に一度読んでおく。初回の変換の待ちをテスト本体に載せないため
+// 英語の辞書と読み上げの語表を先に一度読んでおく。初回の変換の待ちをテスト本体に載せないため（配り役は語表も一緒に読む）
 await import('../../i18n/messages/en')
+await import('../../i18n/speech/en')
 
 const tsunami: TsunamiDockItem = {
   kind: 'tsunami', key: 't1', title: '津波警報', titleColor: '#fff', accent: '#f00',

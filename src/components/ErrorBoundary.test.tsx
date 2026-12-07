@@ -12,8 +12,11 @@ import { ErrorBoundary } from './ErrorBoundary'
 import { I18nProvider } from '../i18n/I18nProvider'
 import { loadMessages } from '../i18n/messages'
 
-// 英語の辞書を先に一度読んでおく（初回の変換の待ちをテスト本体に載せない）
+// 英語の辞書と読み上げの語表を先に一度読んでおく（初回の変換の待ちをテスト本体に載せない。
+// 本体の loadMessages('en') は辞書と一緒に語表も読むので、語表を先に読んでおかないと、全ファイルを並べて流したときに
+// その変換の待ちが 5 秒の上限を超えて落ちる）
 await import('../i18n/messages/en')
+await import('../i18n/speech/en')
 
 /** 押すたびに throw するかどうかを外から決められる子。 */
 function Bomb({ explode }: { explode: boolean }) {

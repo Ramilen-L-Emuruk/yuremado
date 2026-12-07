@@ -8,11 +8,13 @@ import { loadMessages } from './messages'
 import { PLACE_NAME_KINDS } from './placeNames'
 import { muteConsoleError } from '../test-utils/muteConsoleError'
 
-// 使う言語の辞書を先に一度ずつ読んでおく。初回の変換の待ちをテスト本体に載せないため
-// （全件を並列で回すと、本体で初めて読んだ辞書の待ちで 5 秒を超えた）
+// 使う言語の辞書と読み上げの語表を先に一度ずつ読んでおく。初回の変換の待ちをテスト本体に載せないため
+// （全件を並列で回すと、本体で初めて読んだ辞書の待ちで 5 秒を超えた。loadMessages は語表も一緒に待つので、語表も要る）
 await Promise.all([
   import('./messages/en'), import('./messages/es'), import('./messages/ko'),
   import('./messages/ptBR'), import('./messages/zhHans'), import('./messages/zhHant'),
+  import('./speech/en'), import('./speech/es'), import('./speech/ko'),
+  import('./speech/ptBR'), import('./speech/zhHans'), import('./speech/zhHant'),
 ])
 
 function Probe() {
