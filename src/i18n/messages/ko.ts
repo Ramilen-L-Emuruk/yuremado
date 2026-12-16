@@ -1004,6 +1004,9 @@ export const ko: Messages = {
         label: '음성 읽기',
         description: '지진·긴급 지진 속보·지진해일 정보를 음성으로 읽습니다',
       },
+      ttsQuiet: {
+        label: '음성 읽기 안 하는 시간대',
+      },
       ttsVoice: {
         label: '읽기 음성',
         description: 'VOICEVOX에 연결되지 않으면 시스템 음성으로 읽습니다',

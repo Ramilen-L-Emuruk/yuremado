@@ -176,7 +176,14 @@ export interface AppSettings extends QuakeListSettings {
    * （2026-11-08 ユーザー選択「声を 2 択＋自動で落とす (Recommended)」。初期値は同日「システムの読み上げ (Recommended)」）
    */
   ttsVoice: TtsVoice
-  voicevoxUrl: string              // VOICEVOX の HTTP API ベース URL
+  /**
+   * 読み上げない時間帯（毎日。始まりと終わりは 0 時からの分・日をまたいでよい）。時間帯の中は読み上げを切ったのと同じに扱う
+   * （→ `utils/speechQuietHours.ts`。2026-12-16 ユーザー選択「毎日の時間帯」「すべて止める」「一緒に止める」「受信時に切り替える (Recommended)」）
+   */
+  ttsQuietEnabled: boolean
+  ttsQuietStartMin: number
+  ttsQuietEndMin: number
+  voicevoxUrl: string             // VOICEVOX の HTTP API ベース URL
   voicevoxSpeakerId: number        // VOICEVOX 話者 ID
   ttsIntensityLevels: number       // 読み上げる震度階数（最大震度に加えて何階級下まで。0 = 最大震度のみ）
   ttsMaxRegions: number            // 読み上げる最大地域数（0 = 無制限）
@@ -419,6 +426,9 @@ export const DEFAULTS: AppSettings = {
   dmdataTestDelivery: false,
   ttsEnabled: false,
   ttsVoice: 'system',
+  ttsQuietEnabled: false,
+  ttsQuietStartMin: 22 * 60,
+  ttsQuietEndMin: 7 * 60,
   voicevoxUrl: 'http://localhost:50021',
   voicevoxSpeakerId: 0,
   ttsIntensityLevels: 2,
@@ -734,6 +744,9 @@ export function sanitize(partial: Partial<AppSettings>): AppSettings {
     dmdataTestDelivery: ensureBool(partial.dmdataTestDelivery, DEFAULTS.dmdataTestDelivery),
     ttsEnabled: ensureBool(partial.ttsEnabled, DEFAULTS.ttsEnabled),
     ttsVoice: ensureOneOf(partial.ttsVoice, TTS_VOICES, DEFAULTS.ttsVoice),
+    ttsQuietEnabled: ensureBool(partial.ttsQuietEnabled, DEFAULTS.ttsQuietEnabled),
+    ttsQuietStartMin: ensureMinuteOfDay(partial.ttsQuietStartMin, DEFAULTS.ttsQuietStartMin),
+    ttsQuietEndMin: ensureMinuteOfDay(partial.ttsQuietEndMin, DEFAULTS.ttsQuietEndMin),
     voicevoxUrl: ensureString(partial.voicevoxUrl, DEFAULTS.voicevoxUrl),
     voicevoxSpeakerId: clampNumber(partial.voicevoxSpeakerId, 0, 100000, DEFAULTS.voicevoxSpeakerId),
     ttsIntensityLevels: clampNumber(partial.ttsIntensityLevels, 0, 10, DEFAULTS.ttsIntensityLevels),

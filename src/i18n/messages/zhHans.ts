@@ -994,6 +994,9 @@ export const zhHans: Messages = {
         label: '朗读',
         description: '朗读地震、紧急地震警报、海啸信息',
       },
+      ttsQuiet: {
+        label: '朗读静音时段',
+      },
       ttsVoice: {
         label: '朗读语音',
         description: '无法连接 VOICEVOX 时，使用系统朗读',

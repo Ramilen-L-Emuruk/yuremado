@@ -1177,6 +1177,13 @@ export const ja = {
         label: '読み上げ',
         description: '地震・緊急地震速報・津波情報を読み上げます',
       },
+      /**
+       * 読み上げない時間帯（2026-12-16 ユーザー選択「読み上げない時間帯 (Recommended)」。ほかの言語は同日に表で見せた組み合わせの訳）。
+       * 説明と「から」「まで」は時報の鳴らさない時間帯の語（`timeSignal.quiet.description`・`timeSignal.from`・`timeSignal.until`）を使う
+       */
+      ttsQuiet: {
+        label: '読み上げない時間帯',
+      },
       ttsVoice: {
         label: '読み上げの声',
         description: 'VOICEVOX に繋がらないときは、システムの読み上げで読み上げます',

@@ -997,6 +997,9 @@ export const en: Messages = {
         label: 'Reading aloud',
         description: 'Reads earthquake, Earthquake Early Warning and tsunami information aloud',
       },
+      ttsQuiet: {
+        label: 'Reading-aloud quiet hours',
+      },
       ttsVoice: {
         label: 'Voice',
         description: 'When VOICEVOX cannot be reached, the system voice is used',

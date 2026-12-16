@@ -783,6 +783,37 @@ const selectAllNotes = (entries: readonly ReleaseNoteEntry[]) => allNotes(entrie
 const TIME_SIGNAL_EXAMPLE_AT = new Date(2026, 0, 1, 15, 30).getTime()
 
 /**
+ * 毎日の時間帯を決める部品（入り切りのトグルと、入れたときに出る始まり・終わりの時刻）。時報の鳴らさない時間帯と
+ * 読み上げない時間帯で同じ形を使う（2026-12-16 ユーザー選択「この置き方で作る (Recommended)」）
+ */
+export function QuietHoursControl({ enabled, startMin, endMin, onEnabled, onStart, onEnd }: {
+  enabled: boolean
+  startMin: number
+  endMin: number
+  onEnabled: (v: boolean) => void
+  onStart: (minuteOfDay: number) => void
+  onEnd: (minuteOfDay: number) => void
+}) {
+  const { settings: w } = useMessages()
+  const selectClass = 'bg-panel border border-border rounded-sm px-2 py-1 text-xs text-white'
+  return (
+    <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-white">
+      {enabled && (
+        <>
+          <input type="time" value={minuteToTimeValue(startMin)} className={selectClass}
+            onChange={e => { const m = timeValueToMinute(e.target.value); if (m !== null) onStart(m) }} />
+          <span>{w.timeSignal.from}</span>
+          <input type="time" value={minuteToTimeValue(endMin)} className={selectClass}
+            onChange={e => { const m = timeValueToMinute(e.target.value); if (m !== null) onEnd(m) }} />
+          <span>{w.timeSignal.until}</span>
+        </>
+      )}
+      <Toggle checked={enabled} onChange={onEnabled} />
+    </div>
+  )
+}
+
+/**
  * 時報の行（→ `hooks/useTimeSignal.ts`・audio-tts-spec.md §2「時報」）。文言は 2026-11-04 ユーザー選択（行ごとの答えは
  * settings-pwa-spec.md §2「時報」）。読み上げにだけ効く行は VOICEVOX 読み上げが有効なときだけ出す。
  */
@@ -841,19 +872,10 @@ export function TimeSignalRows({ settings, onUpdate, voicevoxSpeakers }: {
             </>
           )}
           <Row label={w.timeSignal.quiet.label} description={w.timeSignal.quiet.description}>
-            <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-white">
-              {settings.timeSignalQuietEnabled && (
-                <>
-                  <input type="time" value={minuteToTimeValue(settings.timeSignalQuietStartMin)} className={selectClass}
-                    onChange={e => { const m = timeValueToMinute(e.target.value); if (m !== null) onUpdate('timeSignalQuietStartMin', m) }} />
-                  <span>{w.timeSignal.from}</span>
-                  <input type="time" value={minuteToTimeValue(settings.timeSignalQuietEndMin)} className={selectClass}
-                    onChange={e => { const m = timeValueToMinute(e.target.value); if (m !== null) onUpdate('timeSignalQuietEndMin', m) }} />
-                  <span>{w.timeSignal.until}</span>
-                </>
-              )}
-              <Toggle checked={settings.timeSignalQuietEnabled} onChange={v => onUpdate('timeSignalQuietEnabled', v)} />
-            </div>
+            <QuietHoursControl
+              enabled={settings.timeSignalQuietEnabled} startMin={settings.timeSignalQuietStartMin} endMin={settings.timeSignalQuietEndMin}
+              onEnabled={v => onUpdate('timeSignalQuietEnabled', v)}
+              onStart={m => onUpdate('timeSignalQuietStartMin', m)} onEnd={m => onUpdate('timeSignalQuietEndMin', m)} />
           </Row>
           {speech && (
             <Row label={w.timeSignal.whileSpeaking.label} description={w.timeSignal.whileSpeaking.description}>
@@ -1687,6 +1709,16 @@ export const SettingsTab = memo(function SettingsTab({ settings, onUpdate, arriv
             回線が戻って読み直せたら消える。2026-11-18 ユーザー選択「出す (Recommended)」。→ i18n/I18nProvider.tsx） */}
         {settings.ttsEnabled && speechDataFailed !== null && (
           <div className="px-3 pb-2 text-[11px] text-secondary leading-snug">{w.rows.ttsVoice.speechDataLoadFailed}</div>
+        )}
+        {/* 読み上げない時間帯（→ `utils/speechQuietHours.ts`）。形は時報の鳴らさない時間帯と同じ（2026-12-16 ユーザー選択
+            「読み上げない時間帯 (Recommended)」「この置き方で作る (Recommended)」）。止めている間であることは画面に出さない（同日「出さない」） */}
+        {settings.ttsEnabled && (
+          <Row label={w.rows.ttsQuiet.label} description={w.timeSignal.quiet.description}>
+            <QuietHoursControl
+              enabled={settings.ttsQuietEnabled} startMin={settings.ttsQuietStartMin} endMin={settings.ttsQuietEndMin}
+              onEnabled={v => onUpdate('ttsQuietEnabled', v)}
+              onStart={m => onUpdate('ttsQuietStartMin', m)} onEnd={m => onUpdate('ttsQuietEndMin', m)} />
+          </Row>
         )}
         {/* 時報も鳴らすので数える（時報の「通知音と同じ」はこの音量を指す。切ると行ごと消えて辿れない） */}
         {(settings.soundEnabled || settings.ttsEnabled || settings.timeSignalEnabled) && (
