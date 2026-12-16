@@ -997,6 +997,9 @@ export const ptBR: Messages = {
         label: 'Leitura em voz alta',
         description: 'Lê em voz alta terremotos, Alertas Urgentes de Terremoto e informação sobre tsunami',
       },
+      ttsQuiet: {
+        label: 'Horário sem leitura em voz alta',
+      },
       ttsVoice: {
         label: 'Voz da leitura',
         description: 'Sem conexão com o VOICEVOX, usa a leitura do sistema',

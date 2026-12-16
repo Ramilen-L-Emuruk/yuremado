@@ -997,6 +997,9 @@ export const es: Messages = {
         label: 'Lectura en voz alta',
         description: 'Lee en voz alta la información de terremotos, de la Alerta Temprana de Terremoto y del tsunami',
       },
+      ttsQuiet: {
+        label: 'Horas sin lectura en voz alta',
+      },
       ttsVoice: {
         label: 'Voz de lectura',
         description: 'Si no se puede conectar con VOICEVOX, se usa la voz del sistema',

@@ -29,6 +29,7 @@ import {
   TIME_SIGNAL_SOUND_SHAPE,
   isInQuietHours, nextSignalAt, speechStartOffsetSec, timeSignalSpeechText,
 } from '../utils/timeSignal'
+import { speechActiveAt } from '../utils/speechQuietHours'
 import type { AppSettings } from './useSettings'
 
 /** 時報が読む設定。`useTimeSignal` へは設定の丸ごとを渡す（読むのはこれだけ）。 */
@@ -36,7 +37,8 @@ type TimeSignalSettings = Pick<AppSettings,
   | 'timeSignalEnabled' | 'timeSignalIntervalMin' | 'timeSignalSound' | 'timeSignalOrder' | 'timeSignalPhrase'
   | 'timeSignalClock' | 'timeSignalQuietEnabled' | 'timeSignalQuietStartMin' | 'timeSignalQuietEndMin'
   | 'timeSignalWhileSpeaking' | 'timeSignalVolume' | 'timeSignalSpeakerId'
-  | 'soundVolume' | 'ttsEnabled' | 'ttsVoice' | 'voicevoxSpeakerId'>
+  | 'soundVolume' | 'ttsEnabled' | 'ttsVoice' | 'voicevoxSpeakerId'
+  | 'ttsQuietEnabled' | 'ttsQuietStartMin' | 'ttsQuietEndMin'>
 
 /** 時計を見る間隔（ms）。境の支度はこの刻みで始まるので、{@link TIME_SIGNAL_PREPARE_MS} より十分短く取る */
 const TICK_MS = 1000
@@ -152,11 +154,12 @@ function audioTimeFor(ctx: AudioContext, atMs: number): number {
 }
 
 /** 支度の鍵。読み上げの言語も入れる（言語が変わったら文も声も変わるので、支度をやり直す） */
-function settingsKey(s: TimeSignalSettings, voicevoxUrl: string, locale: Locale): string {
+function settingsKey(s: TimeSignalSettings, voicevoxUrl: string, locale: Locale, speechQuietApplies: boolean): string {
   return JSON.stringify([
     s.timeSignalIntervalMin, s.timeSignalQuietEnabled, s.timeSignalQuietStartMin, s.timeSignalQuietEndMin,
     s.timeSignalSound, s.timeSignalOrder, s.timeSignalPhrase, s.timeSignalClock, s.timeSignalWhileSpeaking,
     s.timeSignalVolume, s.timeSignalSpeakerId, s.soundVolume, s.ttsEnabled, s.ttsVoice, s.voicevoxSpeakerId, voicevoxUrl, locale,
+    s.ttsQuietEnabled, s.ttsQuietStartMin, s.ttsQuietEndMin, speechQuietApplies,
   ])
 }
 
@@ -190,10 +193,12 @@ function cancelPlan(plan: Plan, reason: string | null): void {
  *   打っている途中の URL へ先行合成を投げないため）
  * @param speechLocale 読み上げの言語（`utils/speechLocale.ts`）。文はこの言語の語表で組み、日本語以外は端末の声で読む
  *   （VOICEVOX は日本語だけ）。変わったら次の確認で支度をやり直す
+ * @param speechQuietApplies 読み上げない時間帯を見るか。リプレイ中は偽を渡す（リプレイ中は時間帯を見ない。2026-12-16 ユーザー選択
+ *   「リプレイ中は見ない」）。見るときは鳴らす境の時刻で判定する
  */
-export function useTimeSignal(settings: TimeSignalSettings, voicevoxUrl: string, speechLocale: Locale): void {
-  const latest = useRef({ settings, voicevoxUrl, locale: speechLocale })
-  latest.current = { settings, voicevoxUrl, locale: speechLocale }
+export function useTimeSignal(settings: TimeSignalSettings, voicevoxUrl: string, speechLocale: Locale, speechQuietApplies: boolean): void {
+  const latest = useRef({ settings, voicevoxUrl, locale: speechLocale, speechQuietApplies })
+  latest.current = { settings, voicevoxUrl, locale: speechLocale, speechQuietApplies }
 
   useEffect(() => {
     if (!settings.timeSignalEnabled) return
@@ -212,7 +217,7 @@ export function useTimeSignal(settings: TimeSignalSettings, voicevoxUrl: string,
     const warnPrewarm = createLogThrottle(WARN_INTERVAL_MS)
 
     const prepare = (at: number): void => {
-      const { settings: s, voicevoxUrl: url, locale } = latest.current
+      const { settings: s, voicevoxUrl: url, locale, speechQuietApplies: quietApplies } = latest.current
       doneAt = at
       if (s.timeSignalQuietEnabled && isInQuietHours(at, s.timeSignalQuietStartMin, s.timeSignalQuietEndMin)) {
         log.debug(`[timeSignal] ${fmt(at)} は鳴らさない時間帯のため飛ばす`)
@@ -226,12 +231,14 @@ export function useTimeSignal(settings: TimeSignalSettings, voicevoxUrl: string,
       // 端末の声で読むか（日本語以外・声が「システムの読み上げ」・VOICEVOX の接続先が正しくない・繋がらなかった直後）。
       // 読み上げの入口が同じ判定で声を選ぶ（日本語以外は VOICEVOX を使わない）
       const systemVoice = utterance.locale !== 'ja' || routesToSystemVoice(url)
-      const wantSpeech = s.ttsEnabled && (!systemVoice || isSystemSpeechSupported())
+      // 読み上げない時間帯は、鳴らす境の時刻（`at`）で見る（支度は境の前に始まるので、今の時刻で見ると境で入る時間帯を取り逃す）。
+      // 時間帯の中では時報の声も出さない（2026-12-16 ユーザー選択「一緒に止める」）
+      const wantSpeech = (quietApplies ? speechActiveAt(at, s) : s.ttsEnabled) && (!systemVoice || isSystemSpeechSupported())
       if (s.timeSignalSound === 'none' && !wantSpeech) {
-        const key = settingsKey(s, url, locale)
+        const key = settingsKey(s, url, locale, quietApplies)
         if (silentConfigWarnedKey !== key) {
           silentConfigWarnedKey = key
-          log.warn('[timeSignal] 音を「鳴らさない」にしていて、読み上げも使えない（読み上げが切か、端末の声が使えない）ため、時報は何も鳴らない')
+          log.warn('[timeSignal] 音を「鳴らさない」にしていて、読み上げも使えない（読み上げが切か、読み上げない時間帯か、端末の声が使えない）ため、時報は何も鳴らない')
         }
         return
       }
@@ -261,7 +268,7 @@ export function useTimeSignal(settings: TimeSignalSettings, voicevoxUrl: string,
       const speakerId = s.timeSignalSpeakerId ?? s.voicevoxSpeakerId
       const volume = s.timeSignalVolume ?? s.soundVolume
       const skipWhenBusy = s.timeSignalWhileSpeaking === 'skip'
-      const p: Plan = { at, key: settingsKey(s, url, locale), mark, sound, prewarm: null, timers: [], cancelled: false, resyncs: 0 }
+      const p: Plan = { at, key: settingsKey(s, url, locale, quietApplies), mark, sound, prewarm: null, timers: [], cancelled: false, resyncs: 0 }
       plan = p
       log.debug(`[timeSignal] ${fmt(at)} の支度をした（音=${s.timeSignalSound} 順番=${s.timeSignalOrder} 声=${wantSpeech ? text : 'なし'}）`)
 
@@ -385,7 +392,7 @@ export function useTimeSignal(settings: TimeSignalSettings, voicevoxUrl: string,
 
     const tick = (): void => {
       const now = serverNow()
-      const { settings: s, voicevoxUrl: url, locale } = latest.current
+      const { settings: s, voicevoxUrl: url, locale, speechQuietApplies: quietApplies } = latest.current
       // 前の確認から今までに、支度しないまま境を過ぎていないか（裏のタブでタイマーが間引かれた）。
       // **止まっていたかは実際の経過（performance.now）で見る。** 時計の値で見ると、リプレイの停止や較正の
       // 切り替えで時計が跳んだだけのときにも「止まっていた」と誤って警告する
@@ -409,7 +416,7 @@ export function useTimeSignal(settings: TimeSignalSettings, voicevoxUrl: string,
           // 時計が動いた（リプレイの頭出し・停止・較正のし直し）・設定が変わったら、予約を取り消す。境の前なら取り直す
           const ctx = getAudioContext()
           const drifted = ctx !== null && Math.abs(audioTimeFor(ctx, p.at) - p.mark) * 1000 > TIME_SIGNAL_RESYNC_TOLERANCE_MS
-          const changed = p.key !== settingsKey(s, url, locale)
+          const changed = p.key !== settingsKey(s, url, locale, quietApplies)
           if (drifted && !changed && p.resyncs >= MAX_RESYNC_PER_SIGNAL) {
             // 揺れ続ける環境。取り直しを打ち切り、今の予約のまま鳴らす（警告は境ごとに 1 回）
             if (p.resyncs === MAX_RESYNC_PER_SIGNAL) {

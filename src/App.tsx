@@ -82,6 +82,7 @@ import { AppUpdateBadge } from './components/AppUpdateBadge'
 import { useLiveEventHandler, ttsRegionOptions } from './hooks/useLiveEventHandler'
 import { useSpeechPrefetch } from './hooks/useSpeechPrefetch'
 import { useTimeSignal } from './hooks/useTimeSignal'
+import { useSpeechQuietHours } from './hooks/useSpeechQuietHours'
 import { useUnreceivedSpeechFollow } from './hooks/useUnreceivedSpeechFollow'
 import { useBorrowedHypocenterFollow, type BorrowedHypocenterShowResult } from './hooks/useBorrowedHypocenterFollow'
 import { useKyoshinAlerts } from './hooks/useKyoshinAlerts'
@@ -235,6 +236,18 @@ const LPGM_FOCUS_WAIT_MS = 10_000
 
 export function App() {
   const { settings, updateSetting, updateSettings, replaceSettings, adoptExternalSetting } = useSettings()
+  // 読み上げない時間帯の中は、読み上げを切った端末と同じに扱う（→ `utils/speechQuietHours.ts`）。電文を受けたときの声・
+  // 声の代わりのタブの切り替え・読み上げへの追従は `speechSettings` を見る。設定の窓・使用状況データ・音声の下準備（VOICEVOX の
+  // 先行の接続・端末の声の有効化・画面を眠らせない）は、時間帯が明けたらすぐ読めるよう `settings` のまま見る。
+  // リプレイ中は時間帯を見ない（2026-12-16 ユーザー選択「リプレイ中は見ない」）。リプレイの時刻は `speechSettings` を作るのに要るのでここで持つ
+  const [replayTimeOffset, setReplayTimeOffset] = useState<number | null>(null)
+  const speechQuietApplies = replayTimeOffset === null
+  const speechQuiet = useSpeechQuietHours(settings, speechQuietApplies)
+  const speechSettings = useMemo(
+    // 時間帯を切った直後の 1 描画は `speechQuiet` が前の値のままなので、設定の入り切りも見る
+    () => (speechQuiet && settings.ttsQuietEnabled && settings.ttsEnabled ? { ...settings, ttsEnabled: false } : settings),
+    [settings, speechQuiet],
+  )
   // 各画面が落ちたときの表示に出す画面の名前（ナビのボタン名と同じ辞書の語）
   const messages = useMessages()
   // 帯に載せる地名を表示する言語へ訳す表（日本語のときはそのまま返す）
@@ -860,9 +873,9 @@ export function App() {
   //   **越えさせてはいけない** ——EEW を実際に読み上げている最中に画面を奪い、予想震度・予報円が
   //   見えなくなる（この優先度の仕組みが最初に直した症状そのもの）
   const setActiveTabNonRealtime = useCallback((tab: Exclude<TabId, 'realtime'>) => {
-    const source = resolveNonRealtimeTabSource(settings.ttsEnabled)
+    const source = resolveNonRealtimeTabSource(speechSettings.ttsEnabled)
     requestAutoTab(tab, tab === 'tsunami' ? TAB_PRIORITY.tsunami : TAB_PRIORITY.quake, source, false, false)
-  }, [requestAutoTab, settings.ttsEnabled])
+  }, [requestAutoTab, speechSettings.ttsEnabled])
 
   /**
    * 気象庁の推計震度分布図が届いたときに、その地震の分布モードを開く。
@@ -1080,7 +1093,7 @@ export function App() {
   const pendingQuakeCancelNotifyRef = useRef<{ cancel: JMAQuake; whole: boolean }[]>([])
   // ライブイベント受信処理（通知音・タイトル・タブ切替・読み上げ・ブラウザ通知）
   const { handleLiveEvent, resetTracking, restorePreWindowTracking, restoreStartupEews, obsUpdateStatus, areaGradeChangedKeys, tsunamiValueMarks, focusedDistrict, eewNoForecastSettledKeys, speakKyoshinDetection } = useLiveEventHandler({
-    settings, title, earthquakesRef, tsunamisRef, nankaiActiveRef,
+    settings: speechSettings, title, earthquakesRef, tsunamisRef, nankaiActiveRef,
     setActiveTabNonRealtime, setActiveTabRealtimeOnUpdate, setActiveTabRealtimeUrgent,
     followSpeechTab, preSpeechTab, speechFollow, unreceivedFollow, telegramTextFollow,
     borrowedHypocenterFollow, eewSpeakingCard, quakeSpeakingCard,
@@ -1088,8 +1101,6 @@ export function App() {
     selectQuake, openLpgmFromQuake, openEstimatedIntensity,
     closeDistributionOnQuakeReport,
   })
-
-  const [replayTimeOffset, setReplayTimeOffset] = useState<number | null>(null)
 
   // 通信を起こす側へ渡す APIキーは、入力が落ち着くまで待つ。設定欄は 1 文字ごとに保存するため、
   // 生の値を effect 依存に渡すと手入力・修正のたびに未完成のキーで接続と履歴取得をやり直し、
@@ -1120,11 +1131,11 @@ export function App() {
     requestAutoTab(
       tab,
       tab === 'realtime' ? TAB_PRIORITY.eewUpdate : TAB_PRIORITY.tsunami,
-      resolveNonRealtimeTabSource(settings.ttsEnabled),
+      resolveNonRealtimeTabSource(speechSettings.ttsEnabled),
       false,
       true,
     )
-  }, [requestAutoTab, settings.tsunamiPriorityDefault, settings.ttsEnabled])
+  }, [requestAutoTab, settings.tsunamiPriorityDefault, speechSettings.ttsEnabled])
 
   // 予報キー（設計書 §0 の 2026-10-31「予報キー」の行）。手元の検証が通ったときだけ中継の札に添える ——
   // 通らないキーを送っても中継は断るだけなので、送る前に止めておく。予報を流すかを決めるのは中継の側。
@@ -1566,7 +1577,7 @@ export function App() {
   })
 
   // 時報（→ hooks/useTimeSignal.ts）。読み上げの接続先は作り置きと同じく、入力が落ち着いた値を使う。文は読み上げの言語で組む
-  useTimeSignal(settings, debouncedVoicevoxUrl, speechLocale)
+  useTimeSignal(settings, debouncedVoicevoxUrl, speechLocale, speechQuietApplies)
 
   // 端末の声の有効化（空の発話）を要るのは、読み上げが有効で、普段から端末の声で読む人だけ（声が端末の声・読み上げの言語が日本語以外・VOICEVOX の
   // 接続先が URL として成り立たない。どれも `routesToSystemVoice` と文の言語の分かれ道で必ず端末の声になる）。iPhone では発話を始めた瞬間に、
@@ -3628,7 +3639,7 @@ export function App() {
               )}
               <SpecialInfoBanner banners={specialInfoBanners} speakingTelegramTextSubject={speakingTelegramTextSubject}
                 // 参考情報を読む設定なら、読んでいる間は帯の「この種類の情報について」も開く
-                readsAppendix={settings.ttsEnabled && settings.ttsReadTelegramText && settings.ttsTelegramBoilerplate.earthquakeInfoAppendix}
+                readsAppendix={speechSettings.ttsEnabled && settings.ttsReadTelegramText && settings.ttsTelegramBoilerplate.earthquakeInfoAppendix}
                 // 地図の下に波形が出ていると、帯は画面の下端に届かない（下端の余白を付けない）
                 atScreenBottom={!waveChartShown}
                 // 開いた帯の本文を重ねてよい上端。行動チェックリストを開いたときと同じ（上の隅の表示の下）で、
@@ -3736,7 +3747,7 @@ export function App() {
                 selectedId={selectedQuakeKey}
                 selectSeq={quakeSelectSeq}
                 speakingKey={speakingQuakeKey}
-                followSpeech={settings.ttsEnabled}
+                followSpeech={speechSettings.ttsEnabled}
                 onSelect={selectQuakeFromCard}
                 isLoading={isLoading}
                 isLoadingMore={isLoadingMore}
@@ -3814,7 +3825,7 @@ export function App() {
                    高さが 0 になり、視野の高さが取れない。 */
                 isVisible={activeTab === 'tsunami' && !panelCollapsed}
                 /* 読み上げが有効なら受信時スクロールを止め、追従に任せる（逆向きの動きを消す） */
-                speechFollowEnabled={settings.ttsEnabled}
+                speechFollowEnabled={speechSettings.ttsEnabled}
                 /* 自動で見せたときは先頭から見せる（手動選択では位置を保つ） */
                 autoShowTick={tsunamiAutoShowTick}
               />
