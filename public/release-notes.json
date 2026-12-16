@@ -1,6 +1,25 @@
 {
   "versions": [
     {
+      "version": "7.2.0",
+      "date": "2026-12-16",
+      "added": [
+        {
+          "text": "毎日決めた時間帯だけ読み上げを止める設定を追加（設定の「読み上げない時間帯」）",
+          "variant": "both",
+          "translations": {
+            "en": "Added a setting to stop reading aloud during set hours each day (\"Reading-aloud quiet hours\" in Settings)",
+            "zh-Hans": "新增每天在设定的时段停止朗读的设置（设置中的“朗读静音时段”）",
+            "zh-Hant": "新增每天在設定的時段停止朗讀的設定（設定中的「朗讀靜音時段」）",
+            "ko": "매일 정한 시간대에 음성 읽기를 멈추는 설정 추가(설정의 \"음성 읽기 안 하는 시간대\")",
+            "pt-BR": "Adicionada uma configuração para parar a leitura em voz alta em um horário definido todos os dias (\"Horário sem leitura em voz alta\" nas Configurações)",
+            "es": "Se añadió un ajuste para detener la lectura en voz alta en un horario fijo cada día (\"Horas sin lectura en voz alta\" en la Configuración)"
+          }
+        }
+      ],
+      "fixed": []
+    },
+    {
       "version": "7.1.2",
       "date": "2026-12-15",
       "added": [],
