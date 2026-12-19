@@ -1,6 +1,62 @@
 {
   "versions": [
     {
+      "version": "7.3.0",
+      "date": "2026-12-19",
+      "added": [
+        {
+          "text": "読み上げない時間帯と時報の鳴らさない時間帯に、曜日の指定を追加",
+          "variant": "both",
+          "translations": {
+            "en": "Added day-of-week selection to Reading-aloud quiet hours and the Time signal's Quiet hours",
+            "zh-Hans": "为朗读静音时段和报时的静音时段新增星期选择",
+            "zh-Hant": "為朗讀靜音時段和報時的靜音時段新增星期選擇",
+            "ko": "음성 읽기 안 하는 시간대와 시보의 울리지 않는 시간대에 요일 지정 추가",
+            "pt-BR": "Adicionada a escolha dos dias da semana ao Horário sem leitura em voz alta e ao Horário silencioso do Sinal horário",
+            "es": "Se añadió la selección de días de la semana a Horas sin lectura en voz alta y a Horas sin sonido de la Señal horaria"
+          }
+        },
+        {
+          "text": "読み込んだ地震波形（K-NET・KiK-net）を、どの日時の再生でも揺れとして使える設定を追加",
+          "variant": "both",
+          "translations": {
+            "en": "Added a setting to use loaded seismic waveforms (K-NET/KiK-net) as the shaking in playback at any date and time",
+            "zh-Hans": "新增设置，可将已读取的地震波形（K-NET・KiK-net）用作任意日期时间回放的晃动",
+            "zh-Hant": "新增設定，可將已載入的地震波形（K-NET・KiK-net）用作任意日期時間重播的搖晃",
+            "ko": "불러온 지진 파형(K-NET・KiK-net)을 임의의 일시 재생의 흔들림으로 사용하는 설정 추가",
+            "pt-BR": "Adicionada uma configuração para usar formas de onda sísmicas carregadas (K-NET/KiK-net) como o tremor da reprodução em qualquer data e hora",
+            "es": "Se añadió un ajuste para usar las formas de onda sísmicas cargadas (K-NET/KiK-net) como el movimiento de la reproducción en cualquier fecha y hora"
+          }
+        },
+        {
+          "text": "海底の観測網（S-net・DONET・N-net）の波形データを読み込み、地図に表示する機能を追加",
+          "variant": "both",
+          "translations": {
+            "en": "Added loading of waveform data from seafloor observation networks (S-net, DONET, N-net) and showing it on the map",
+            "zh-Hans": "新增读取海底观测网（S-net・DONET・N-net）的波形数据并在地图上显示的功能",
+            "zh-Hant": "新增載入海底觀測網（S-net・DONET・N-net）的波形資料並在地圖上顯示的功能",
+            "ko": "해저 관측망(S-net・DONET・N-net)의 파형 데이터를 불러와 지도에 표시하는 기능 추가",
+            "pt-BR": "Adicionada a leitura de dados de forma de onda das redes de observação do fundo do mar (S-net, DONET, N-net) e sua exibição no mapa",
+            "es": "Se añadió la carga de datos de formas de onda de las redes de observación del fondo marino (S-net, DONET, N-net) y su visualización en el mapa"
+          }
+        }
+      ],
+      "fixed": [
+        {
+          "text": "読み込んだ地震波形の揺れが遅れて出る・震度が低めに出る不具合を修正",
+          "variant": "both",
+          "translations": {
+            "en": "Fixed an issue where shaking from loaded seismic waveforms appeared late and its intensity was shown lower",
+            "zh-Hans": "修复已读取的地震波形的晃动显示延迟、烈度偏低的问题",
+            "zh-Hant": "修正已載入的地震波形的搖晃顯示延遲、震度偏低的問題",
+            "ko": "불러온 지진 파형의 흔들림이 늦게 표시되고 진도가 낮게 표시되는 문제 수정",
+            "pt-BR": "Corrigido um problema em que o tremor das formas de onda sísmicas carregadas aparecia atrasado e com intensidade mais baixa",
+            "es": "Se corrigió un error por el que el movimiento de las formas de onda sísmicas cargadas aparecía con retraso y con una intensidad más baja"
+          }
+        }
+      ]
+    },
+    {
       "version": "7.2.0",
       "date": "2026-12-16",
       "added": [
