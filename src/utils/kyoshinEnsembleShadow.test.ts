@@ -121,6 +121,40 @@ describe('組み合わせの検知器の並走', () => {
     expect(h.drops).toEqual(['not-newer', 'not-newer'])
   })
 
+  it('正: 別の集合の未来の時刻のフレームが紛れ込んでも、今の集合の過去のフレームを捨てない（取り込み再生で検知が止まった件）', () => {
+    const h = harness(1)
+    h.shadow.setSites(SITES, 'imported-all#0')
+    // 切り替え前のライブの集合の、再生より 27 時間先の 1 枚
+    h.shadow.enqueue([frame(100_000, 'live')])
+    h.shadow.enqueue([frame(0, 'imported-all#0'), frame(1, 'imported-all#0'), frame(2, 'imported-all#0')])
+    h.runAll()
+    expect(h.pushed).toEqual([0, 1, 2])
+    expect(h.drops).toEqual(['sites-mismatch'])
+  })
+
+  it('対照: 同じ集合の中では、紛れ込みが無くても前に積んだ時刻以下は捨てる（集合ごとに分けても重なりは落とす）', () => {
+    const h = harness(1)
+    h.shadow.setSites(SITES, 'A')
+    h.shadow.enqueue([frame(5, 'live'), frame(3, 'A')])
+    h.shadow.enqueue([frame(2, 'A'), frame(3, 'A'), frame(4, 'A')])
+    h.runAll()
+    expect(h.pushed).toEqual([3, 4])
+    // 重なりは積むときに、集合違いは処理するときに捨てる
+    expect(h.drops).toEqual(['not-newer', 'not-newer', 'sites-mismatch'])
+  })
+
+  it('安全弁: 集合を入れ替えて戻しても、前の時刻を持ち越さない（戻した集合の過去のフレームも食わせる）', () => {
+    const h = harness(1)
+    h.shadow.setSites(SITES, 'A')
+    h.shadow.enqueue([frame(10, 'A')])
+    h.runAll()
+    h.shadow.setSites(SITES, 'B')
+    h.shadow.setSites(SITES, 'A')
+    h.shadow.enqueue([frame(0, 'A')])
+    h.runAll()
+    expect(h.pushed).toEqual([10, 0])
+  })
+
   it('安全弁: 観測点集合が違うフレームは食わせない', () => {
     const h = harness(1)
     h.shadow.setSites(SITES, 'A')
