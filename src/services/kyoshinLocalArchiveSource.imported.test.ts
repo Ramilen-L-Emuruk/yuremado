@@ -14,7 +14,7 @@ vi.mock('../utils/kyoshinImportDb', () => ({
 
 import { getMergedAllImportedArchive, getMergedKyoshinArchive, type ImportedEventSummary } from '../utils/kyoshinImportDb'
 import {
-  ALL_IMPORTED_KYOSHIN_ID, clearLocalKyoshinArchiveCache, createLocalKyoshinArchiveSource, firstFrameToEnqueue, frameRanges, withEndMarkers,
+  ALL_IMPORTED_KYOSHIN_ID, clearLocalKyoshinArchiveCache, correctStaticRecordStart, createLocalKyoshinArchiveSource, firstFrameToEnqueue, frameRanges, withEndMarkers,
   type LocalKyoshinLoadReport,
 } from './kyoshinLocalArchiveSource'
 import type { KyoshinFrame } from './kyoshinSource'
@@ -64,6 +64,24 @@ describe('withEndMarkers', () => {
   it('対照: 足した印は次の区間の記録と重ならない（区間は刻みより広く空いているので）', () => {
     const out = withEndMarkers([frame(0, [1]), frame(2001, [2])], frameRanges([0, 2001], 1000), 1, 'k')
     expect(out.map((f) => f.time.getTime())).toEqual([0, 1000, 2001, 3001])
+  })
+})
+
+describe('correctStaticRecordStart（取得スクリプトの古い出力の 15 秒のずれ）', () => {
+  const archive = {
+    id: '2018-iburi',
+    sites: [[42.9, 141.9]] as [number, number][],
+    stationCodes: ['HKD127'],
+    frames: [{ time: '2018-09-05T18:08:04.000Z', indices: [6] }],
+  }
+  it('正: 印の無い出力は、フレームの時刻を 15 秒早めて印を付ける', () => {
+    const fixed = correctStaticRecordStart(archive)
+    expect(fixed.frames[0].time).toBe('2018-09-05T18:07:49.000Z')
+    expect(fixed.recordStartCorrected).toBe(true)
+  })
+  it('安全弁: 印のある出力はそのまま（二重に早めない）', () => {
+    const once = correctStaticRecordStart(archive)
+    expect(correctStaticRecordStart(once)).toBe(once)
   })
 })
 

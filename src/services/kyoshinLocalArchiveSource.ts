@@ -18,6 +18,7 @@ import type { LocalKyoshinArchive } from '../types/localKyoshinArchive'
 import { serverDate } from '../utils/clock'
 import { getMergedAllImportedArchive, getMergedKyoshinArchive, onImportsChanged, type ImportedEventSummary } from '../utils/kyoshinImportDb'
 import { STEP_SEC_DEFAULT } from '../utils/knet/intensityCommon'
+import { KNET_PRETRIGGER_SEC } from '../utils/knet/knetAscii'
 import {
   WARMUP_BLOCK_SEC,
   WARMUP_MAX_BLOCKS,
@@ -257,6 +258,22 @@ function loadLocalKyoshinArchive(id: string): Promise<LoadResult> {
   return promise
 }
 
+/**
+ * 記録の先頭を直す前の取得スクリプトが書いたファイル（`recordStartCorrected` の無いもの）は、フレームの時刻を
+ * 15 秒早める（`knet/knetAscii.ts` の `KNET_PRETRIGGER_SEC`）。印のあるものはそのまま返す（二重に早めない）。
+ */
+export function correctStaticRecordStart(archive: LocalKyoshinArchive): LocalKyoshinArchive {
+  if (archive.recordStartCorrected) return archive
+  return {
+    ...archive,
+    recordStartCorrected: true,
+    frames: archive.frames.map((f) => ({
+      ...f,
+      time: new Date(new Date(f.time).getTime() - KNET_PRETRIGGER_SEC * 1000).toISOString(),
+    })),
+  }
+}
+
 /** 静的ファイル（capture-kyoshin-waveform.tsの出力）から取得する（従来からの経路）。 */
 function loadStaticFile(id: string): Promise<LoadResult> {
   return (async (): Promise<LoadResult> => {
@@ -300,7 +317,7 @@ function loadStaticFile(id: string): Promise<LoadResult> {
       log.warn(`[kyoshinLocalArchive] ${id}.json の構造が不正です（capture-kyoshin-waveform.ts のバージョン不一致等）`)
       return { kind: 'failed', retryable: false }
     }
-    return { kind: 'found', archive: raw, events: [] }
+    return { kind: 'found', archive: correctStaticRecordStart(raw), events: [] }
   })()
 }
 

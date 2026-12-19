@@ -55,8 +55,9 @@ describe('parseKnetAsciiFile', () => {
     expect(file.longitude).toBeCloseTo(141.9503)
     expect(file.samplingHz).toBe(100)
     expect(file.scaleFactor).toEqual({ numerator: 2000, denominator: 8388608 })
-    // 2018/09/06 03:08:04 JST = 2018/09/05 18:08:04 UTC
-    expect(file.recordStartTime.toISOString()).toBe('2018-09-05T18:08:04.000Z')
+    // 覆した: 以前は Record Time をそのまま先頭にしていた。公開データはその 15 秒前から入っている（KNET_PRETRIGGER_SEC）。
+    // Record Time 2018/09/06 03:08:04 JST = 2018/09/05 18:08:04 UTC → 先頭は 18:07:49 UTC
+    expect(file.recordStartTime.toISOString()).toBe('2018-09-05T18:07:49.000Z')
     // 2018/09/06 03:07:59 JST = 2018/09/05 18:07:59 UTC
     expect(file.originTime.toISOString()).toBe('2018-09-05T18:07:59.000Z')
     expect(file.component).toBe('NS')

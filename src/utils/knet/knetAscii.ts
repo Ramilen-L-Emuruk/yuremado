@@ -29,7 +29,10 @@ export interface KnetAsciiFile {
   samplingHz: number
   /** 生カウント値 → gal 換算の倍率（numerator/denominator）。 */
   scaleFactor: { numerator: number; denominator: number }
-  /** 記録開始時刻（UTC）。ヘッダーの `Record Time` はJSTのため変換済み。 */
+  /**
+   * データの先頭の時刻（UTC）。ヘッダーの `Record Time`（JST）から {@link KNET_PRETRIGGER_SEC} 秒を引いたもの。
+   * `Record Time` はトリガーで収録を始めた時刻で、公開データはその 15 秒前から入っている。
+   */
   recordStartTime: Date
   /** 地震の発生時刻（UTC）。ヘッダーの `Origin Time` はJSTのため変換済み。 */
   originTime: Date
@@ -41,6 +44,13 @@ export interface KnetAsciiFile {
 
 /** ヘッダーの行数（Memo.行を含む。実データで確認済み）。 */
 const HEADER_LINE_COUNT = 17
+
+/**
+ * ヘッダーの `Record Time` からデータの先頭までの秒数。防災科研の仕様（https://www.kyoshin.bosai.go.jp/ja/knetascii/）:
+ * 「この時刻はトリガー収録を開始した時刻を表しており、公開データはトリガーの15秒前からのデータを含んでいます。
+ * そのため、データ先頭の時刻はこの時刻から15秒を引いてください。」
+ */
+export const KNET_PRETRIGGER_SEC = 15
 
 /**
  * 行が既知のキー文字列（候補を複数指定可）で始まっていれば、それに続く部分を値として返す。
@@ -157,7 +167,7 @@ export function parseKnetAsciiFile(text: string, fileName: string): KnetAsciiFil
     longitude,
     samplingHz,
     scaleFactor,
-    recordStartTime,
+    recordStartTime: new Date(recordStartTime.getTime() - KNET_PRETRIGGER_SEC * 1000),
     originTime,
     component,
     depthKind,

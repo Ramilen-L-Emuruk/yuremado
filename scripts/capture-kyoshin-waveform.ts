@@ -284,6 +284,8 @@ async function main(): Promise<void> {
     sites: siteCoords,
     stationCodes: stationOrder,
     frames,
+    // 記録の先頭を Record Time の 15 秒前として計算した印（無いファイルはアプリが読むときに 15 秒早める）
+    recordStartCorrected: true,
   }
 
   const outDir = join(repoRoot, 'public', 'data', 'historical-archives-kyoshin')

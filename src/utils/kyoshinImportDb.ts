@@ -12,12 +12,17 @@
  *     波形をまるごと読み出さないため（設定の窓の中身は起動の後の手空きに置かれ、そのときにも一覧を読む）。
  */
 import { mergeEvents, type EventResult } from './knet/kyoshinEventMerge'
+import { KNET_PRETRIGGER_SEC } from './knet/knetAscii'
 import type { LocalKyoshinArchive } from '../types/localKyoshinArchive'
 import { log } from './logger'
 
 const DB_NAME = 'kyoshin-imports'
-/** 版 2 で要約の入れ物（`summaries`）を足した。版 1 の保存は開いたときに要約を作って移す */
-const DB_VERSION = 2
+/**
+ * 版 2 で要約の入れ物（`summaries`）を足した。版 3 で、記録の先頭を `Record Time` の 15 秒前に直す前に保存した波形の
+ * 時刻を 15 秒早めた（`recordStartCorrected` の無い記録だけ。→ `knet/knetAscii.ts` の `KNET_PRETRIGGER_SEC`）。
+ * どちらも開いたときに、版を上げる同じトランザクションの中で直す
+ */
+const DB_VERSION = 3
 const STORE = 'events'
 const SUMMARY_STORE = 'summaries'
 const INDEX_BY_ARCHIVE = 'by_archiveId'
@@ -45,7 +50,28 @@ interface StoredKyoshinEvent {
    * この欄を足す前に保存したものには無い（0 と読まず「不明」として扱う）
    */
   excludedByFile?: Record<string, number>
+  /**
+   * 記録の先頭を `Record Time` の 15 秒前として計算した時刻か。直す前の版で保存した記録には無く、版 3 へ上げるときに
+   * 15 秒早めてから `true` にする。二重に早めないための印
+   */
+  recordStartCorrected?: true
   event: EventResult
+}
+
+/** 直す前の版で保存した記録の時刻を、記録の先頭の 15 秒ぶん早める（印の無いものだけ）。 */
+function correctRecordStart(r: StoredKyoshinEvent): StoredKyoshinEvent {
+  if (r.recordStartCorrected) return r
+  return {
+    ...r,
+    recordStartCorrected: true,
+    event: {
+      ...r.event,
+      stationSeries: r.event.stationSeries.map((s) => ({
+        ...s,
+        points: s.points.map((p) => ({ ...p, epochSec: p.epochSec - KNET_PRETRIGGER_SEC })),
+      })),
+    },
+  }
 }
 
 /** 読み込んだ波形 1 件の中身の要約（設定の窓の一覧と、録画の道具が読む状態に出す）。 */
@@ -142,7 +168,7 @@ function openDb(): Promise<IDBDatabase | null> {
   dbPromise = new Promise<IDBDatabase | null>((resolve) => {
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION)
-      req.onupgradeneeded = () => {
+      req.onupgradeneeded = (ev) => {
         const db = req.result
         if (!db.objectStoreNames.contains(STORE)) {
           const store = db.createObjectStore(STORE, { keyPath: 'importId' })
@@ -151,16 +177,19 @@ function openDb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(SUMMARY_STORE)) {
           const summaries = db.createObjectStore(SUMMARY_STORE, { keyPath: 'importId' })
           summaries.createIndex(INDEX_BY_ARCHIVE, 'archiveId')
-          // 版 1 の保存から要約を作って移す（版を上げる同じトランザクションの中で行う）
-          const upgrade = req.transaction
-          if (upgrade) {
-            const cursorReq = upgrade.objectStore(STORE).openCursor()
-            cursorReq.onsuccess = () => {
-              const cursor = cursorReq.result
-              if (!cursor) return
-              upgrade.objectStore(SUMMARY_STORE).put(summarize(cursor.value as StoredKyoshinEvent))
-              cursor.continue()
-            }
+        }
+        // 版 3 より前の保存は、時刻を直して要約を作り直す（版を上げる同じトランザクションの中で行う）。
+        // 版 2 の要約は直す前の時刻で作られているので、要約も全部書き直す
+        const upgrade = req.transaction
+        if (upgrade && ev.oldVersion > 0 && ev.oldVersion < 3) {
+          const cursorReq = upgrade.objectStore(STORE).openCursor()
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result
+            if (!cursor) return
+            const fixed = correctRecordStart(cursor.value as StoredKyoshinEvent)
+            cursor.update(fixed)
+            upgrade.objectStore(SUMMARY_STORE).put(summarize(fixed))
+            cursor.continue()
           }
         }
       }
@@ -177,10 +206,10 @@ function openDb(): Promise<IDBDatabase | null> {
         resolve(null)
       }
       req.onblocked = () => {
-        warnOnce('IndexedDBの版を上げられませんでした（別のタブが開いています）', null)
-        // 塞がれたままの結果を控えに残さない（次の読み書きで開き直す）
-        dbPromise = null
-        resolve(null)
+        // 古い版を開いた別のタブが閉じるまで、版を上げられない。ここでは諦めずに待つ（閉じれば版上げと移し替えが走り、
+        // onsuccess で解決する）。諦めて null を返すと、移し替えは誰も待たないまま走り、その間の読み書きは「0 件」に見える。
+        // 今の版の別のタブは onversionchange で自分から閉じるので、待つのは更新前のアプリを開いたままのタブがあるときだけ
+        log.warn('[kyoshin-import] IndexedDBの版を上げるのを待っています（古い版のタブが開いています）')
       }
     } catch (e) {
       warnOnce('IndexedDBを開けませんでした（インポートしたデータは保存されません）', e)
@@ -256,6 +285,7 @@ export async function saveImportedEvent(archiveId: string, event: EventResult, e
     originTimeJst: event.originTimeJst,
     importedAtMs: Date.now(),
     excludedByFile: { [fileName]: excludedStations },
+    recordStartCorrected: true,
     event,
   }
   try {

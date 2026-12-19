@@ -30,6 +30,8 @@ const validArchive: LocalKyoshinArchive = {
     { time: '2018-09-05T18:07:59.000Z', indices: [6, 6] },
     { time: '2018-09-05T18:08:00.000Z', indices: [12, -1] },
   ],
+  // 記録の先頭を直した後の取得スクリプトの出力（印の無い古い出力は 15 秒早める。下の describe で見る）
+  recordStartCorrected: true,
 }
 
 function jsonResponse(status: number, body: unknown): Response {
