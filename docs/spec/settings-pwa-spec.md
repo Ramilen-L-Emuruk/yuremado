@@ -1947,6 +1947,8 @@ CLI側だけが追加で「NIEDのイベントディレクトリ自動探索」�
   - **地図には出すが、揺れ検知には入れない**（同日「地図に出すだけ (Recommended)」）。海底の点は統合のときに印
     （`LocalKyoshinArchive.seafloor`）を付け、`App.tsx` が検知器・その助走・揺れ検知の記録へ渡す前に欠測（-1）にする
     （[`seafloorMask.ts`](../../src/utils/seafloor/seafloorMask.ts)）。地図の点は陸の点と同じ丸で描く（同日「印なし」）
+  - 陸の点（K-NET）は、記録の外の時間を検知器へ渡すときだけ、その点の記録の頭の静かな段で埋める（2026-12-20「検知器にだけ渡す (Recommended)」。
+    読み込みの結果の `quietFill`・[`recordGapFill.ts`](../../src/utils/knet/recordGapFill.ts)。理由は kyoshin-detection-spec.md §3）
   - 読めないときの文は 3 つに分ける（チャネルテーブルか波形が無い・3 成分のそろった観測点が無い・WIN32 として読めない
     〔失敗した `.cnt` の名前を添える〕）。7 言語の鍵（`win32NoTableOrWave`・`win32NoCompleteStation`・`win32Unreadable`）で出し、
     何バイト目で何が合わないかは記録（`log.warn`）に残す（同日「3 つの鍵にまとめる (Recommended)」「この案で入れる (Recommended)」）
@@ -3591,3 +3593,4 @@ Playwright / Chrome DevTools でボタン発火後の DOM 状態を確認した�
 - 2026-12-19: §6 のブラウザ内インポートで、海底観測網（S-net・DONET・N-net）の WIN32 の ZIP も読めるようにした。海底の点は地図に出し、揺れ検知には入れない。分類の見出しを「地震波形データの取り込み」に替え、海底の行は網の名前と記録の日を出す（2026-12-19 ユーザー選択「今回の範囲に含める」「地図に出すだけ (Recommended)」「網の名前 (Recommended)」「この案で変える (Recommended)」）
 - 2026-12-19: §6 の出力形式で、計算した震度を段階にするときの丸めを最寄りから切り上げに替え、生放送の段階にそろえた（2026-12-19 ユーザー選択「切り上げてそろえる (Recommended)」）。取得スクリプトは ZIP を `.cache/knet-cache` に残して次から読むようにし、書き出す場所を `--out-dir` で変えられるようにした。前に作った静的なアーカイブは、控えに無かった 2 本（熊本の前震・胆振の余震）だけを取り直して作り直す（同日「控えの ZIP から作り直す (Recommended)」「足りない 2 本だけ取る (Recommended)」）
 - 2026-12-19: §2 の読み上げない時間帯と時報の鳴らさない時間帯に、曜日を選ぶボタン（日曜〜土曜）を足した（`QuietHoursControl` の `WeekdayPicker`）
+- 2026-12-20: §6 のブラウザ内インポートで、K-NET の記録の外の時間を、揺れ検知へ渡すときだけその点の記録の頭の静かな段で埋めるようにした（2026-12-20 ユーザー選択「検知器にだけ渡す (Recommended)」）

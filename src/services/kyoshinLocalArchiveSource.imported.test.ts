@@ -148,6 +148,8 @@ describe('読み込んだ波形をすべて合わせた供給', () => {
       ranges: [{ startMs: t('2026-12-18T12:55:59.000Z'), endMs: t('2026-12-18T12:56:01.000Z') }],
       events: [summary],
       seafloor: null,
+      // 点ごとの記録の頭のいちばん低い段（揺れ検知に渡すときだけ記録の外を埋める値）
+      quietFill: [6, 5],
     }])
     expect(s.setStalled).toHaveBeenCalledWith(false)
   })

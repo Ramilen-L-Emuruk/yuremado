@@ -19,6 +19,7 @@ import { serverDate } from '../utils/clock'
 import { getMergedAllImportedArchive, getMergedKyoshinArchive, onImportsChanged, type ImportedEventSummary } from '../utils/kyoshinImportDb'
 import { STEP_SEC_DEFAULT } from '../utils/knet/intensityCommon'
 import { KNET_PRETRIGGER_SEC } from '../utils/knet/knetAscii'
+import { computeQuietFill } from '../utils/knet/recordGapFill'
 import {
   WARMUP_BLOCK_SEC,
   WARMUP_MAX_BLOCKS,
@@ -82,6 +83,11 @@ export type LocalKyoshinLoadReport =
        * 海底の点は地図に出すだけで、揺れ検知には渡さない
        */
       seafloor: boolean[] | null
+      /**
+       * 観測点ごとの静かな段（記録の頭のいちばん低い段。記録の無い点は -1。並びは `seafloor` と同じ）。
+       * 揺れ検知に渡すときだけ、記録の外の時間をこれで埋める（→ `utils/knet/recordGapFill.ts`）
+       */
+      quietFill: number[]
     }
   | { kind: 'none' }
   | { kind: 'failed' }
@@ -232,6 +238,8 @@ interface PreparedFrames {
   ranges: LocalKyoshinRange[]
   /** 記録のフレーム数（欠測の印を含まない） */
   recordedCount: number
+  /** 観測点ごとの静かな段（{@link LocalKyoshinLoadReport} の `quietFill`） */
+  quietFill: number[]
 }
 
 function prepareFrames(id: string, sitesKey: string, archive: LocalKyoshinArchive): PreparedFrames {
@@ -243,7 +251,7 @@ function prepareFrames(id: string, sitesKey: string, archive: LocalKyoshinArchiv
   }))
   const ranges = frameRanges(recorded.map((f) => f.time.getTime()), STEP_SEC_DEFAULT * 1000)
   const frames = id === ALL_IMPORTED_KYOSHIN_ID ? withEndMarkers(recorded, ranges, archive.sites.length, sitesKey) : recorded
-  return { frames, ranges, recordedCount: recorded.length }
+  return { frames, ranges, recordedCount: recorded.length, quietFill: computeQuietFill(archive.frames, archive.sites.length) }
 }
 
 /**
@@ -401,12 +409,13 @@ export function createLocalKyoshinArchiveSource(
         sites = result.archive.sites
         sitesKeyLoaded = result.sitesKey
         sink.setStalled(false)
-        const { frames, ranges, recordedCount } = result.prepared ?? prepareFrames(archiveId, result.sitesKey, result.archive)
+        const { frames, ranges, recordedCount, quietFill } = result.prepared ?? prepareFrames(archiveId, result.sitesKey, result.archive)
         onLoaded(ranges.length === 0
           ? { kind: 'none' }
           : {
               kind: 'found', stationCount: result.archive.sites.length, frameCount: recordedCount, ranges, events: result.events,
               seafloor: result.archive.seafloor ?? null,
+              quietFill,
             })
         // 助走は「再生開始時刻より前のフレーム」から切り出す。こちらは収録ぶんが手元に
         // そろっているので取得は要らず、どこまで遡るかだけを決めればよい。

@@ -90,6 +90,7 @@ import { REPLAY_RELEASE_LAG_MS, useKyoshinRealtime } from './hooks/useKyoshinRea
 import { ALL_IMPORTED_KYOSHIN_ID } from './services/kyoshinLocalArchiveSource'
 import { kyoshinReplayStatus, pickStatusRange } from './utils/kyoshinReplayStatus'
 import { maskSeafloorIndices } from './utils/seafloor/seafloorMask'
+import { fillRecordGaps } from './utils/knet/recordGapFill'
 import type { KyoshinReplayStatusLine } from './components/SettingsTab/kyoshinReplayStatusLine'
 import { useKyoshinDetectorV2 } from './hooks/useKyoshinDetectorV2'
 import { useKyoshinMissingHold } from './hooks/useKyoshinMissingHold'
@@ -2832,25 +2833,29 @@ export function App() {
   //
   // 海底の観測網の点（読み込んだ S-net・DONET・N-net）は地図に出すだけで、検知器には欠測として渡す
   // （2026-12-19 ユーザー選択「地図に出すだけ (Recommended)」。→ `utils/seafloor/seafloorMask.ts`）。助走のフレームも同じに外す
+  //
+  // 読み込んだ K-NET は揺れを感じたときだけ記録するので、記録の外の時間は検知器へ渡すときだけ、その点の静かな段で埋める
+  // （2026-12-20 ユーザー選択「検知器にだけ渡す (Recommended)」。→ `utils/knet/recordGapFill.ts`）。地図には埋めない値を渡す
   const kyoshinSeafloor = kyoshinLocalLoad?.kind === 'found' ? kyoshinLocalLoad.seafloor : null
+  const kyoshinQuietFill = kyoshinLocalLoad?.kind === 'found' ? kyoshinLocalLoad.quietFill : null
   const kyoshinDetectorIndices = useMemo(
-    () => maskSeafloorIndices(kyoshin.indices, kyoshinSeafloor),
-    [kyoshin.indices, kyoshinSeafloor],
+    () => maskSeafloorIndices(fillRecordGaps(kyoshin.indices, kyoshinQuietFill), kyoshinSeafloor),
+    [kyoshin.indices, kyoshinSeafloor, kyoshinQuietFill],
   )
   const kyoshinDetectorWarmup = useMemo(
-    () => (kyoshin.warmup == null || kyoshinSeafloor == null
+    () => (kyoshin.warmup == null || (kyoshinSeafloor == null && kyoshinQuietFill == null)
       ? kyoshin.warmup
       : {
           ...kyoshin.warmup,
           frames: kyoshin.warmup.frames.map((f) => {
-            const masked = maskSeafloorIndices(f.indices, kyoshinSeafloor)
+            const masked = maskSeafloorIndices(fillRecordGaps(f.indices, kyoshinQuietFill), kyoshinSeafloor)
             return masked === f.indices ? f : { ...f, indices: masked }
           }),
         }),
-    [kyoshin.warmup, kyoshinSeafloor],
+    [kyoshin.warmup, kyoshinSeafloor, kyoshinQuietFill],
   )
-  // 遡りの取り込み（`kyoshin.backfill`）は海底の点を外していない。読み込んだ波形の供給は遡りを呼ばない
-  // （`kyoshinLocalArchiveSource` は `sink.backfill` を使わない）ので、海底の点がここから入ることは無い
+  // 遡りの取り込み（`kyoshin.backfill`）は海底の点を外さず、記録の外も埋めていない。読み込んだ波形の供給は遡りを呼ばない
+  // （`kyoshinLocalArchiveSource` は `sink.backfill` を使わない）ので、読み込んだ波形がここから入ることは無い
   const kyoshinV2 = useKyoshinDetectorV2(kyoshin.sites, kyoshinDetectorIndices, kyoshin.dataTime, kyoshin.sitesSiteConfigId, kyoshin.indicesSiteConfigId, true, kyoshin.supplyKey, kyoshinDetectorWarmup, kyoshin.backfill)
   // 検知の束の広がりを EEW の自動解除へ渡す（`utils/eewSpreadHold.ts`）。供給が作り直される（時間軸が変わる）と
   // データ時刻が空になり、検知器は束の名前を振り直すので、そのとき覚えた束を捨てる
@@ -2891,7 +2896,7 @@ export function App() {
   useDetectionDiagnostics(
     kyoshinV2.detections,
     kyoshinSitesGated,
-    // 検知器が見たのと同じ値（海底の点を外したもの）を記録する
+    // 検知器が見たのと同じ値（海底の点を外し、読み込んだ K-NET の記録の外を埋めたもの）を記録する
     kyoshinIndicesGated === kyoshin.indices ? kyoshinDetectorIndices : kyoshinIndicesGated,
     kyoshin.dataTime,
     kyoshin.indicesSiteConfigId,

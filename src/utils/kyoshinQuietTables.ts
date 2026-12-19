@@ -35,8 +35,13 @@ export interface QuietTables {
   fire: Record<string, number[]>
 }
 
-/** 表のキー。強震モニタの観測点の座標（0.1 度刻み）をそのまま文字列にする。座標が重なる観測点は同じキーを共有する。 */
-export const quietSiteKey = (site: readonly [number, number]): string => `${site[0]},${site[1]}`
+/**
+ * 表のキー。座標を 0.1 度に丸めて文字列にする。座標が重なる観測点は同じキーを共有する。
+ * 強震モニタの観測点の座標はもとから 0.1 度刻みなので、丸めても変わらない。読み込んだ K-NET の座標（小数 4 桁）は、
+ * 丸めると同じ観測点の強震モニタの座標に重なり、その点の表を引ける（2026-12-20 ユーザー選択「近い点の表を当てる (Recommended)」）
+ */
+const round1 = (x: number): number => Math.round(x * 10) / 10
+export const quietSiteKey = (site: readonly [number, number]): string => `${round1(site[0])},${round1(site[1])}`
 
 /** これ以上空いたら、上がりの基準を数え直す（ミリ秒）。途切れの前の値から上がりを数えないため。 */
 const RESET_GAP_MS = 60_000
