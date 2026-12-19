@@ -20,6 +20,12 @@ export function formatJstYmdHm(ms: number): string {
   return `${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`
 }
 
+/** epoch ms を日本時間の `YYYY/MM/DD` で書く */
+export function formatJstYmd(ms: number): string {
+  const d = new Date(ms + JST_OFFSET_MS)
+  return `${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}`
+}
+
 /** 日本時間の `YYYYMMDDHHMMSS` を epoch ms にする。形が違えば null */
 export function jstTimestampToMs(ts: string): number | null {
   const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(ts)

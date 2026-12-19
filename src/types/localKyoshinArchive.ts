@@ -22,6 +22,11 @@ export interface LocalKyoshinArchive {
   /** 時刻順のフレーム列。 */
   frames: LocalKyoshinFrame[]
   /**
+   * 観測点ごとに、海底の観測網（S-net・DONET・N-net）の点か（`sites` と同じ順）。陸の点だけのアーカイブには無い。
+   * 海底の点は地図に出すだけで、揺れ検知には渡さない
+   */
+  seafloor?: boolean[]
+  /**
    * フレームの時刻を、記録の先頭を `Record Time` の 15 秒前として計算したか（`knet/knetAscii.ts` の `KNET_PRETRIGGER_SEC`）。
    * 直す前の取得スクリプトが書いたファイルには無く、読むときに 15 秒早める。二重に早めないための印
    */

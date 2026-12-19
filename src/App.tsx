@@ -89,6 +89,7 @@ import { useKyoshinAlerts } from './hooks/useKyoshinAlerts'
 import { REPLAY_RELEASE_LAG_MS, useKyoshinRealtime } from './hooks/useKyoshinRealtime'
 import { ALL_IMPORTED_KYOSHIN_ID } from './services/kyoshinLocalArchiveSource'
 import { kyoshinReplayStatus, pickStatusRange } from './utils/kyoshinReplayStatus'
+import { maskSeafloorIndices } from './utils/seafloor/seafloorMask'
 import type { KyoshinReplayStatusLine } from './components/SettingsTab/kyoshinReplayStatusLine'
 import { useKyoshinDetectorV2 } from './hooks/useKyoshinDetectorV2'
 import { useKyoshinMissingHold } from './hooks/useKyoshinMissingHold'
@@ -2828,7 +2829,29 @@ export function App() {
   }, [])
   // 強震モニタの揺れ検知は組み合わせの検知器（`utils/kyoshinEnsembleDetector`）で行う。
   // 検知結果は音・自動タブ切替・自動フィット・地図オーバーレイ・リアルタイムタブのカードを駆動する。
-  const kyoshinV2 = useKyoshinDetectorV2(kyoshin.sites, kyoshin.indices, kyoshin.dataTime, kyoshin.sitesSiteConfigId, kyoshin.indicesSiteConfigId, true, kyoshin.supplyKey, kyoshin.warmup, kyoshin.backfill)
+  //
+  // 海底の観測網の点（読み込んだ S-net・DONET・N-net）は地図に出すだけで、検知器には欠測として渡す
+  // （2026-12-19 ユーザー選択「地図に出すだけ (Recommended)」。→ `utils/seafloor/seafloorMask.ts`）。助走のフレームも同じに外す
+  const kyoshinSeafloor = kyoshinLocalLoad?.kind === 'found' ? kyoshinLocalLoad.seafloor : null
+  const kyoshinDetectorIndices = useMemo(
+    () => maskSeafloorIndices(kyoshin.indices, kyoshinSeafloor),
+    [kyoshin.indices, kyoshinSeafloor],
+  )
+  const kyoshinDetectorWarmup = useMemo(
+    () => (kyoshin.warmup == null || kyoshinSeafloor == null
+      ? kyoshin.warmup
+      : {
+          ...kyoshin.warmup,
+          frames: kyoshin.warmup.frames.map((f) => {
+            const masked = maskSeafloorIndices(f.indices, kyoshinSeafloor)
+            return masked === f.indices ? f : { ...f, indices: masked }
+          }),
+        }),
+    [kyoshin.warmup, kyoshinSeafloor],
+  )
+  // 遡りの取り込み（`kyoshin.backfill`）は海底の点を外していない。読み込んだ波形の供給は遡りを呼ばない
+  // （`kyoshinLocalArchiveSource` は `sink.backfill` を使わない）ので、海底の点がここから入ることは無い
+  const kyoshinV2 = useKyoshinDetectorV2(kyoshin.sites, kyoshinDetectorIndices, kyoshin.dataTime, kyoshin.sitesSiteConfigId, kyoshin.indicesSiteConfigId, true, kyoshin.supplyKey, kyoshinDetectorWarmup, kyoshin.backfill)
   // 検知の束の広がりを EEW の自動解除へ渡す（`utils/eewSpreadHold.ts`）。供給が作り直される（時間軸が変わる）と
   // データ時刻が空になり、検知器は束の名前を振り直すので、そのとき覚えた束を捨てる
   useEffect(() => {
@@ -2868,7 +2891,8 @@ export function App() {
   useDetectionDiagnostics(
     kyoshinV2.detections,
     kyoshinSitesGated,
-    kyoshinIndicesGated,
+    // 検知器が見たのと同じ値（海底の点を外したもの）を記録する
+    kyoshinIndicesGated === kyoshin.indices ? kyoshinDetectorIndices : kyoshinIndicesGated,
     kyoshin.dataTime,
     kyoshin.indicesSiteConfigId,
   )

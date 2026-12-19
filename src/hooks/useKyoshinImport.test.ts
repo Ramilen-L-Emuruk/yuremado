@@ -9,6 +9,11 @@ vi.mock('../utils/knet/buildEventResultFromZip', () => ({
   buildEventResultFromZip: vi.fn(),
   parseJstTimestamp: vi.fn(),
 }))
+// 中身を見分ける isWin32Zip は本物だと ZIP を開くので、偽のバイトを渡すこのテストでは K-NET の側へ回す形に置き換える
+vi.mock('../utils/seafloor/buildEventResultFromWin32Zip', () => ({
+  isWin32Zip: vi.fn(() => false),
+  buildEventResultFromWin32Zip: vi.fn(),
+}))
 vi.mock('../utils/kyoshinImportDb', () => ({
   UNBOUND_IMPORT_ARCHIVE_ID: 'imported-waveforms',
   countImportedEvents: vi.fn(),
@@ -26,7 +31,11 @@ import {
   countImportedEvents, deleteImportedEvent, deleteImportedEvents, listImportedEventSummaries, saveImportedEvent, hasImportStorageError,
   type ImportedEventSummary,
 } from '../utils/kyoshinImportDb'
+import { buildEventResultFromWin32Zip, isWin32Zip } from '../utils/seafloor/buildEventResultFromWin32Zip'
 import { useKyoshinImport } from './useKyoshinImport'
+
+const mockIsWin32 = vi.mocked(isWin32Zip)
+const mockBuildWin32 = vi.mocked(buildEventResultFromWin32Zip)
 
 const mockListUnbound = vi.mocked(listImportedEventSummaries)
 const mockDeleteOne = vi.mocked(deleteImportedEvent)
@@ -62,6 +71,7 @@ beforeEach(() => {
   mockCount.mockResolvedValue(0)
   mockListUnbound.mockResolvedValue([])
   mockHasStorageError.mockReturnValue(false)
+  mockIsWin32.mockReturnValue(false)
 })
 
 describe('useKyoshinImport', () => {
@@ -143,6 +153,23 @@ describe('useKyoshinImport', () => {
     expect(result.current.errors).toHaveLength(1)
     expect(result.current.errors[0].fileName).toBe('broken.zip')
     expect(mockSave).toHaveBeenCalledTimes(1)
+  })
+
+  it('正: 海底観測網の WIN32 の ZIP は WIN32 の読み取りへ回し、K-NET の読み取りは呼ばない', async () => {
+    mockIsWin32.mockReturnValue(true)
+    mockBuildWin32.mockReturnValue({ ...makeBuild('20261218215454', 1), network: 'S-net', incomplete: [] })
+    mockParseJst.mockReturnValue(new Date('2026-12-18T21:54:54+09:00'))
+    mockFindCovering.mockReturnValue(null)
+    mockSave.mockResolvedValue(true)
+
+    const { result } = renderHook(() => useKyoshinImport(archives))
+    await act(async () => {
+      await result.current.importFiles(fakeFileList([new File([new Uint8Array([1])], 'snet.zip')]))
+    })
+
+    expect(result.current.errors).toEqual([])
+    expect(mockBuildEvent).not.toHaveBeenCalled()
+    expect(mockSave).toHaveBeenCalledWith('imported-waveforms', expect.objectContaining({ originTimeJst: '20261218215454' }), 1, 'snet.zip')
   })
 
   it('正: 観測点を外して取り込んだファイルは exclusions に積まれ、保存もされる', async () => {

@@ -44,6 +44,7 @@ describe('読み込んだ波形（収録済みの地震に当たらないもの�
       excludedStations: 3,
       startMs: 1_797_000_000_000,
       endMs: 1_797_000_001_000,
+      seafloorNetworks: [],
     }])
   })
 
@@ -76,5 +77,21 @@ describe('読み込んだ波形（収録済みの地震に当たらないもの�
     await saveImportedEvent(UNBOUND_IMPORT_ARCHIVE_ID, ev('BBB'), 5, 'kik.zip')
     const item = (await listImportedEventSummaries(UNBOUND_IMPORT_ARCHIVE_ID)).find((e) => e.originTimeJst === '20261219010000')
     expect(item).toMatchObject({ stationCount: 2, excludedStations: 7 })
+  })
+
+  test('正: 海底観測網の観測点を含む記録は、要約に網の名前を現れた順で持つ（陸だけの記録は空）', async () => {
+    const pt = [{ epochSec: 1_797_200_000, intensity: 1 }]
+    expect(await saveImportedEvent(UNBOUND_IMPORT_ARCHIVE_ID, {
+      originTimeJst: '20261219040000',
+      peakIntensity: 5,
+      stationSeries: [
+        { stationCode: 'N.TST01', latitude: 40, longitude: 144, points: pt, seafloorNetwork: 'S-net' },
+        { stationCode: 'M.TST05', latitude: 33, longitude: 136, points: pt, seafloorNetwork: 'DONET1' },
+        { stationCode: 'N.TST02', latitude: 40, longitude: 145, points: pt, seafloorNetwork: 'S-net' },
+      ],
+    }, 0, 'snet.zip')).toBe(true)
+    const list = await listImportedEventSummaries(UNBOUND_IMPORT_ARCHIVE_ID)
+    expect(list.find((e) => e.originTimeJst === '20261219040000')?.seafloorNetworks).toEqual(['S-net', 'DONET1'])
+    expect(list.find((e) => e.originTimeJst === '20261219010000')?.seafloorNetworks).toEqual([])
   })
 })

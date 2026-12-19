@@ -898,7 +898,7 @@ export const ko: Messages = {
       soundTest: '알림음 테스트',
       test: '테스트 기능',
       replay: '테스트 시각 설정',
-      knet: 'K-NET 데이터 가져오기',
+      knet: '지진 파형 데이터 가져오기',
       diag: '진단 로그',
     },
     common: {
@@ -1949,7 +1949,7 @@ export const ko: Messages = {
       note: '지정한 날짜와 시각의 지진 정보·지진해일·긴급 지진 속보를 재생합니다(2020年11月18日 이후. 긴급 지진 속보만 2022年7月20日 이후). 실시간 진도는 최근 기간과 아래 지진·불러온 파형의 범위에서만 재생할 수 있습니다.',
       archives: {
         label: '수록된 지진',
-        description: '여기서 재생하면 지진 정보·지진해일은 재현되지만 실시간 진도는 포함되지 않습니다. 필요하면 아래의 "K-NET 데이터 가져오기"에서 불러오세요.',
+        description: '여기서 재생하면 지진 정보·지진해일은 재현되지만 실시간 진도는 포함되지 않습니다. 필요하면 아래의 "지진 파형 데이터 가져오기"에서 불러오세요.',
         names: {
           '2016-kumamoto': '2016년 구마모토 지진',
           '2016-tottori': '2016년 돗토리현 중부 지진',
@@ -1986,11 +1986,13 @@ export const ko: Messages = {
       excluded: (fileName: string, n: number) => `${fileName}: 읽을 수 없거나 진도를 계산할 수 없는 관측점 ${n}곳을 제외하고 가져왔습니다`,
       row: {
         label: '지진 파형 데이터 불러오기',
-        description: '방재과학기술연구소(NIED) 사이트에서 내려받은 K-NET/KiK-net 지진 파형 파일(ZIP)을 선택하면 그 지진의 흔들림을 "실시간" 탭에서 재생할 수 있습니다. 여러 파일을 한꺼번에 선택하면 하나의 지진으로 묶어 불러옵니다. 데이터는 이 기기에만 저장되며 외부로 보내지 않습니다.',
+        description: '방재과학기술연구소(NIED) 사이트에서 내려받은 K-NET/KiK-net 또는 S-net·DONET·N-net 지진 파형 파일(ZIP)을 선택하면 그 지진의 흔들림을 "실시간" 탭에서 재생할 수 있습니다. 여러 파일을 한꺼번에 선택하면 하나의 지진으로 묶어 불러옵니다. 데이터는 이 기기에만 저장되며 외부로 보내지 않습니다.',
         hint: '목록에 없는 지진의 파형도 불러올 수 있습니다. 재생의 흔들림에 쓰려면 아래 스위치를 켜 주세요',
       },
       unbound: (origin: string, n: number, from: string, to: string, excluded: number | null) =>
         `${origin} 지진: ${n}개 지점 · ${from}~${to}${excluded ? `(${excluded}개 지점 제외)` : ''}`,
+      unboundSeafloor: (networks, date, n, from, to, excluded) =>
+        `${networks.join(' · ')} ${date}: ${n}개 지점 · ${from}~${to}${excluded ? `(${excluded}개 지점 제외)` : ''}`,
       importedOnly: {
         label: '재생의 흔들림을 불러온 파형만으로 표시',
         description: '켜면 재생 중의 실시간 진도는 불러온 파형에서만 나옵니다. 파형이 없는 시각은 빈 채로 두고, 다른 출처로 바꾸지 않습니다. 전문은 지금처럼 받습니다.',
@@ -2235,6 +2237,9 @@ export const ko: Messages = {
     knetDurationUnjudgeable: (seconds, hz) => `${seconds}초의 판정을 할 수 없습니다(초당 ${hz}회)`,
     knetNonFiniteSample: (position) => `유한하지 않은 샘플이 섞여 있습니다: 위치 ${position}`,
     knetStepSecPositive: () => '내부 오류: stepSec은 양수로 지정해야 합니다',
+    win32NoTableOrWave: () => 'ZIP 안에 채널 테이블(.ch) 또는 파형 파일(.cnt)이 없습니다',
+    win32NoCompleteStation: (network) => `${network}: 3성분이 갖춰진 관측점이 0건입니다`,
+    win32Unreadable: (file) => `${file}: WIN32 형식으로 읽을 수 없습니다`,
     fftLengthMismatch: (n, m) => `내부 오류: 실수부와 허수부의 길이가 다릅니다: ${n}/${m}`,
     fftNotPowerOfTwo: (n) => `내부 오류: 길이가 2의 거듭제곱이 아닙니다: ${n}`,
   },

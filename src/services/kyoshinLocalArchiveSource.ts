@@ -77,6 +77,11 @@ export type LocalKyoshinLoadReport =
       ranges: LocalKyoshinRange[]
       /** 合わせた波形ごとの要約。静的ファイル（取得スクリプトの出力）から読んだときは空 */
       events: ImportedEventSummary[]
+      /**
+       * 観測点ごとに海底の観測網の点か（観測点の並びと同じ順。供給の観測点集合 `sitesKey` に属する）。海底の点が無ければ null。
+       * 海底の点は地図に出すだけで、揺れ検知には渡さない
+       */
+      seafloor: boolean[] | null
     }
   | { kind: 'none' }
   | { kind: 'failed' }
@@ -362,7 +367,10 @@ export function createLocalKyoshinArchiveSource(
         const { frames, ranges, recordedCount } = result.prepared ?? prepareFrames(archiveId, result.archive)
         onLoaded(ranges.length === 0
           ? { kind: 'none' }
-          : { kind: 'found', stationCount: result.archive.sites.length, frameCount: recordedCount, ranges, events: result.events })
+          : {
+              kind: 'found', stationCount: result.archive.sites.length, frameCount: recordedCount, ranges, events: result.events,
+              seafloor: result.archive.seafloor ?? null,
+            })
         // 助走は「再生開始時刻より前のフレーム」から切り出す。こちらは収録ぶんが手元に
         // そろっているので取得は要らず、どこまで遡るかだけを決めればよい。
         const startMs = serverDate().getTime()

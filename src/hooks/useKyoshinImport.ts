@@ -1,5 +1,5 @@
-// 設定の窓「K-NETデータの取り込み」用フック。NIEDから利用者が手動でダウンロードした
-// K-NET/KiK-netの生ZIPを受け取り、震度時系列を算出してIndexedDBへ保存する。
+// 設定の窓「地震波形データの取り込み」用フック。NIEDから利用者が手動でダウンロードした
+// K-NET/KiK-net、または海底観測網（S-net・DONET・N-net。WIN32）の生ZIPを受け取り、震度時系列を算出してIndexedDBへ保存する。
 // 収録済みの地震（HistoricalArchiveMeta）に当たるZIPはその地震へ紐づける（ZIPヘッダーのOrigin Timeで判定）。
 // 当たらないZIPは「読み込んだ波形」として保存する（地震の一覧には足さないので、電文の取得経路は変わらない。
 // 再生で使うかは設定「再生の揺れを読み込んだ波形だけで出す」で選ぶ）。
@@ -10,6 +10,7 @@ import { historicalArchiveLabel } from '../utils/historicalArchiveLabel'
 import { useMessages } from '../i18n/I18nProvider'
 import { buildEventResultFromZip, parseJstTimestamp } from '../utils/knet/buildEventResultFromZip'
 import { STEP_SEC_DEFAULT } from '../utils/knet/intensityCommon'
+import { buildEventResultFromWin32Zip, isWin32Zip } from '../utils/seafloor/buildEventResultFromWin32Zip'
 import {
   countImportedEvents, deleteImportedEvent, deleteImportedEvents, hasImportStorageError, listImportedEventSummaries, onImportsChanged,
   saveImportedEvent, UNBOUND_IMPORT_ARCHIVE_ID, type ImportedEventSummary,
@@ -118,7 +119,10 @@ export function useKyoshinImport(historicalArchives: HistoricalArchiveIndex): Us
       for (const file of Array.from(files)) {
         try {
           const zip = new Uint8Array(await file.arrayBuffer())
-          const { event, excludedStations } = buildEventResultFromZip(zip, STEP_SEC_DEFAULT)
+          // 海底観測網（S-net・DONET・N-net）の WIN32 の ZIP か、K-NET/KiK-net の ASCII の ZIP かを中身の名前で見分ける
+          const { event, excludedStations } = isWin32Zip(zip)
+            ? buildEventResultFromWin32Zip(zip, STEP_SEC_DEFAULT)
+            : buildEventResultFromZip(zip, STEP_SEC_DEFAULT)
           const originTime = parseJstTimestamp(event.originTimeJst)
           const meta = findCoveringArchiveSync(historicalArchives, originTime, new Date(originTime.getTime() + 1))
           if (!(await saveImportedEvent(meta?.id ?? UNBOUND_IMPORT_ARCHIVE_ID, event, excludedStations, file.name))) {

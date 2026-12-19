@@ -144,6 +144,7 @@ describe('読み込んだ波形をすべて合わせた供給', () => {
       frameCount: 3,
       ranges: [{ startMs: t('2026-12-18T12:55:59.000Z'), endMs: t('2026-12-18T12:56:01.000Z') }],
       events: [summary],
+      seafloor: null,
     }])
     expect(s.setStalled).toHaveBeenCalledWith(false)
   })

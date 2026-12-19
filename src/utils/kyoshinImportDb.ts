@@ -87,12 +87,19 @@ export interface ImportedEventSummary {
   /** 記録の最初と最後の点の時刻（epoch ms）。点が 1 つも無ければ null */
   startMs: number | null
   endMs: number | null
+  /**
+   * 海底観測網（WIN32）の観測点を含むとき、その網の名前（現れた順）。陸だけなら空。
+   * 網の名前を数え始める前に保存した要約には無い（陸の記録として扱う）
+   */
+  seafloorNetworks?: readonly string[]
 }
 
 function summarize(r: StoredKyoshinEvent): ImportedEventSummary {
   let min = Infinity
   let max = -Infinity
+  const networks = new Set<string>()
   for (const s of r.event.stationSeries) {
+    if (s.seafloorNetwork != null) networks.add(s.seafloorNetwork)
     for (const p of s.points) {
       if (p.epochSec < min) min = p.epochSec
       if (p.epochSec > max) max = p.epochSec
@@ -107,6 +114,7 @@ function summarize(r: StoredKyoshinEvent): ImportedEventSummary {
     excludedStations: excluded,
     startMs: Number.isFinite(min) ? min * 1000 : null,
     endMs: Number.isFinite(max) ? max * 1000 : null,
+    seafloorNetworks: [...networks],
   }
 }
 
@@ -401,9 +409,9 @@ export async function getMergedAllImportedArchive(id: string, stepSec: number): 
   const records = await tx<StoredKyoshinEvent[]>(STORE, 'readonly', (s) => s.getAll() as IDBRequest<StoredKyoshinEvent[]>)
   if (records.length === 0) return null
   records.sort((a, b) => a.originTimeJst.localeCompare(b.originTimeJst))
-  const { stationOrder, siteCoords, frames } = mergeEvents(records.map((r) => r.event), stepSec)
+  const { stationOrder, siteCoords, seafloor, frames } = mergeEvents(records.map((r) => r.event), stepSec)
   return {
-    archive: { id, sites: siteCoords, stationCodes: stationOrder, frames },
+    archive: { id, sites: siteCoords, stationCodes: stationOrder, frames, ...(seafloor.some((v) => v) ? { seafloor } : {}) },
     events: records.map(summarize),
   }
 }
@@ -417,6 +425,6 @@ export async function getMergedAllImportedArchive(id: string, stepSec: number): 
 export async function getMergedKyoshinArchive(archiveId: string, stepSec: number): Promise<LocalKyoshinArchive | null> {
   const events = await listImportedEvents(archiveId)
   if (events.length === 0) return null
-  const { stationOrder, siteCoords, frames } = mergeEvents(events, stepSec)
-  return { id: archiveId, sites: siteCoords, stationCodes: stationOrder, frames }
+  const { stationOrder, siteCoords, seafloor, frames } = mergeEvents(events, stepSec)
+  return { id: archiveId, sites: siteCoords, stationCodes: stationOrder, frames, ...(seafloor.some((v) => v) ? { seafloor } : {}) }
 }

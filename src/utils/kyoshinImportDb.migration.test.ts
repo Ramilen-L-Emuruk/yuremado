@@ -46,6 +46,7 @@ describe('kyoshinImportDb の版の移し替え', () => {
       excludedStations: null,
       startMs: (RECORD_EPOCH - 15) * 1000,
       endMs: (RECORD_EPOCH - 15) * 1000,
+      seafloorNetworks: [],
     }])
     const [event] = await listImportedEvents('2018-iburi')
     expect(event.stationSeries[0].points[0].epochSec).toBe(RECORD_EPOCH - 15)

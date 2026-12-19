@@ -45,7 +45,7 @@ import {
 import { useKyoshinImport, type KyoshinImportFileError } from '../../hooks/useKyoshinImport'
 import type { KyoshinReplayStatusLine } from './kyoshinReplayStatusLine'
 import type { ImportedEventSummary } from '../../utils/kyoshinImportDb'
-import { formatJstHms, formatJstYmdHm, jstTimestampToMs } from '../../utils/jstClock'
+import { formatJstHms, formatJstYmd, formatJstYmdHm, jstTimestampToMs } from '../../utils/jstClock'
 import { buildSettingsFile, keysFileNotice, parseSettingsFile, settingsFileHasKeys, settingsFileName } from '../../utils/settingsIo'
 import { isValidHomeLocation, parseCoordinateNumber, splitPastedLatLng } from '../../utils/homeLocationInput'
 import { SHARE_CARD_FORMATS } from '../../utils/shareCard'
@@ -460,12 +460,21 @@ function kyoshinImportErrorText(e: KyoshinImportFileError, words: Messages['sett
   }
 }
 
-/** 「読み込んだ波形」1 件の行の文（発生時刻・観測点数・記録の期間・外した観測点）。時刻は日本時間 */
+/**
+ * 「読み込んだ波形」1 件の行の文（発生時刻・観測点数・記録の期間・外した観測点）。時刻は日本時間。
+ * 海底観測網の記録は発生時刻を持たないので、発生時刻の代わりに網の名前と記録の最初の日を出す
+ */
 function unboundImportText(e: ImportedEventSummary, words: Messages['settings']['knet']): string {
-  const originMs = jstTimestampToMs(e.originTimeJst)
-  const origin = originMs == null ? e.originTimeJst : formatJstYmdHm(originMs)
   const from = e.startMs == null ? '' : formatJstHms(e.startMs)
   const to = e.endMs == null ? '' : formatJstHms(e.endMs)
+  const networks = e.seafloorNetworks ?? []
+  if (networks.length > 0) {
+    const firstMs = e.startMs ?? jstTimestampToMs(e.originTimeJst)
+    const date = firstMs == null ? e.originTimeJst.slice(0, 8) : formatJstYmd(firstMs)
+    return words.unboundSeafloor(networks, date, e.stationCount, from, to, e.excludedStations)
+  }
+  const originMs = jstTimestampToMs(e.originTimeJst)
+  const origin = originMs == null ? e.originTimeJst : formatJstYmdHm(originMs)
   return words.unbound(origin, e.stationCount, from, to, e.excludedStations)
 }
 

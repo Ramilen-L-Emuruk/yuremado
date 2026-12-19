@@ -5,11 +5,12 @@ import { formatJstHms, formatJstYmdHm, jstTimestampToMs } from './jstClock'
 
 const ALL = 'imported-all'
 const ranges = [{ startMs: 1000, endMs: 5000 }, { startMs: 20_000, endMs: 30_000 }]
-const found: LocalKyoshinLoadReport = {
+const found: Extract<LocalKyoshinLoadReport, { kind: 'found' }> = {
   kind: 'found',
   stationCount: 607,
   frameCount: 20,
   ranges,
+  seafloor: null,
   events: [
     { importId: 'a', archiveId: 'imported-waveforms', originTimeJst: '20261218215500', stationCount: 600, excludedStations: 3, startMs: 1000, endMs: 5000 },
     { importId: 'b', archiveId: 'imported-waveforms', originTimeJst: '20261218220000', stationCount: 7, excludedStations: 0, startMs: 20_000, endMs: 30_000 },
