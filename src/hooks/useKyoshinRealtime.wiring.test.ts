@@ -23,7 +23,7 @@ import {
   type KyoshinSource,
   type KyoshinSourceSink,
 } from '../services/kyoshinSource'
-import { createLocalKyoshinArchiveSource } from '../services/kyoshinLocalArchiveSource'
+import { createLocalKyoshinArchiveSource, type LocalKyoshinLoadReport } from '../services/kyoshinLocalArchiveSource'
 import type { SiteCoords, YahooHypoInfoItem } from '../services/kyoshin'
 import type { EEWAlert } from '../types/earthquake'
 import { setReplayOffset } from '../utils/clock'
@@ -38,6 +38,7 @@ vi.mock('../services/kyoshinSource', () => ({
   FETCH_OFFSET_MS: 1800,
 }))
 vi.mock('../services/kyoshinLocalArchiveSource', () => ({
+  ALL_IMPORTED_KYOSHIN_ID: 'imported-all',
   createLocalKyoshinArchiveSource: vi.fn(),
 }))
 
@@ -370,7 +371,7 @@ describe('useKyoshinRealtime の結線', () => {
     archiveMock.mockReturnValue(archive.source)
 
     renderHook(() => useKyoshinRealtime(true, { timeOffset: -3600_000, localArchiveId: '2018-iburi' }))
-    expect(localArchiveMock).toHaveBeenCalledWith('2018-iburi')
+    expect(localArchiveMock).toHaveBeenCalledWith('2018-iburi', expect.any(Function))
     expect(archiveMock).not.toHaveBeenCalled()
     expect(liveMock).not.toHaveBeenCalled()
   })
@@ -507,6 +508,50 @@ describe('useKyoshinRealtime の結線', () => {
       rerender({ id: null })
       expect(result.current.indices).toEqual([7])
       expect(result.current.dataTime).toBe(frame.dataTime)
+    })
+
+    it('正: 読み込んだ波形すべての供給へ切り替えると落とす（取得元を替える操作で、前の値は新しい取得元のものではない）', async () => {
+      const archive = createFakeSource()
+      const imported = createFakeSource()
+      archiveMock.mockReturnValue(archive.source)
+      localArchiveMock.mockReturnValue(imported.source)
+
+      const { result, rerender } = renderHook(
+        ({ id }: { id: string | null }) => useKyoshinRealtime(true, { timeOffset: -3600_000, localArchiveId: id }),
+        { initialProps: { id: null as string | null } },
+      )
+      await act(async () => { archive.emit(frameAt(NOW - 3000, { indices: [7], sitesKey: 'cfg-a' })) })
+      expect(result.current.indices).toEqual([7])
+
+      rerender({ id: 'imported-all' })
+      expect(result.current.indices).toEqual([])
+      expect(result.current.dataTime).toBe('')
+    })
+
+    it('安全弁: 読み込んだ波形すべての供給から出るときも落とし、前の読み込みの結果も返さない', async () => {
+      const archive = createFakeSource()
+      const imported = createFakeSource()
+      archiveMock.mockReturnValue(archive.source)
+      let onLoaded: ((r: LocalKyoshinLoadReport) => void) | null = null
+      localArchiveMock.mockImplementation((_id, cb) => { onLoaded = cb; return imported.source })
+
+      const { result, rerender } = renderHook(
+        ({ id }: { id: string | null }) => useKyoshinRealtime(true, { timeOffset: -3600_000, localArchiveId: id }),
+        { initialProps: { id: 'imported-all' as string | null } },
+      )
+      await act(async () => {
+        onLoaded?.({ kind: 'none' })
+        imported.emit(frameAt(NOW - 3000, { indices: [4], sitesKey: 'imported-all' }))
+      })
+      expect(result.current.indices).toEqual([4])
+      expect(result.current.localLoad).toEqual({ kind: 'none' })
+
+      rerender({ id: null })
+      expect(result.current.indices).toEqual([])
+      expect(result.current.localLoad).toBeNull()
+      // 同じ供給へ戻っても、読み終えるまでは前の結果を返さない
+      rerender({ id: 'imported-all' })
+      expect(result.current.localLoad).toBeNull()
     })
 
     it('更新停止の表示も同じコミットで落とす', async () => {

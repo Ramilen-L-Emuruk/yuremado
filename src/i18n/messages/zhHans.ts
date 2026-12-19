@@ -1936,7 +1936,7 @@ button: '临时解说测试',
       },
     },
     replay: {
-      note: '回放指定日期时间的地震信息、海啸、紧急地震警报（2020年11月18日以后。紧急地震警报仅限2022年7月20日以后）。实时烈度只能回放最近的期间和下方的地震。',
+      note: '回放指定日期时间的地震信息、海啸、紧急地震警报（2020年11月18日以后。紧急地震警报仅限2022年7月20日以后）。实时烈度只能回放最近的期间、下方的地震和已读取的波形的范围。',
       archives: {
         label: '已收录的地震',
         description: '从这里回放会再现地震信息、海啸，但不包括实时烈度。如有需要，请从下方的“导入K-NET数据”读取。',
@@ -1961,6 +1961,12 @@ button: '临时解说测试',
       },
       since: (at: string) => `${at} 起`,
       reset: '重置',
+      kyoshinStatus: {
+        found: (n: number, from: string, to: string, inRange: boolean) =>
+          `晃动：已读取的波形（${n} 个测站）・记录 ${from}〜${to}・${inRange ? '现在在记录范围内' : '现在在记录范围外（保持空白）'}`,
+        none: '晃动：没有已读取的波形',
+        failed: '晃动：无法读出已读取的波形',
+      },
     },
     knet: {
       importing: '导入中…',
@@ -1971,9 +1977,14 @@ button: '临时解说测试',
       row: {
         label: '读取地震波形数据',
         description: '选择从防灾科研（NIED）网站下载的K-NET/KiK-net地震波形文件（ZIP）后，即可在“实时”标签页回放该地震的摇晃。一次选择多个文件时，会作为1个地震一并读取。数据只保存在此设备上，不会发送到外部。',
-        hint: '只能读取上方地震列表中的地震',
+        hint: '列表中没有的地震的波形也可以读取。要用于回放的晃动，请打开下方的开关',
       },
-      noArchive: (at: string) => `找不到与此地震（${at}）对应的数据`,
+      unbound: (origin: string, n: number, from: string, to: string, excluded: number | null) =>
+        `${origin} 的地震：${n} 个测站・${from}〜${to}${excluded ? `（排除 ${excluded} 个测站）` : ''}`,
+      importedOnly: {
+        label: '回放的晃动只用已读取的波形显示',
+        description: '打开后，回放中的实时震度只来自已读取的波形。没有波形的时刻保持空白，不切换到其他来源。电文照常接收。',
+      },
       saveFailed: '保存失败（此设备可能无法使用保存功能）',
       deleteFailed: '删除失败（此设备可能无法使用保存功能）',
     },

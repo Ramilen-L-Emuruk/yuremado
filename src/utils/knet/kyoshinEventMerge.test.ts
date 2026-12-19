@@ -100,4 +100,29 @@ describe('mergeEvents', () => {
     const { frames } = mergeEvents([later, earlier], 1)
     expect(frames.map((f) => f.time)).toEqual([new Date(100_000).toISOString(), new Date(200_000).toISOString()])
   })
+
+  test('正: 記録の時刻が重なるイベントは、同じ秒を 1 枚にして両方の観測点を出す', () => {
+    const main = makeEvent('main', [{ code: 'A', lat: 0, lon: 0, points: [{ epochSec: 100, intensity: 3.0 }, { epochSec: 101, intensity: 3.0 }] }])
+    const after = makeEvent('after', [{ code: 'B', lat: 1, lon: 1, points: [{ epochSec: 101, intensity: 2.0 }, { epochSec: 102, intensity: 2.0 }] }])
+    const { frames } = mergeEvents([main, after], 1)
+    expect(frames.map((f) => f.time)).toEqual([100, 101, 102].map((s) => new Date(s * 1000).toISOString()))
+    // 101 秒は A と B の両方に値がある（別々の 2 枚にすると、キューは後の 1 枚だけを出して A が欠測に見える）
+    expect(frames[1].indices.every((v) => v >= 0)).toBe(true)
+  })
+
+  test('対照: 時刻の重ならないイベントは今までどおり別のフレーム', () => {
+    const a = makeEvent('a', [{ code: 'A', lat: 0, lon: 0, points: [{ epochSec: 100, intensity: 3.0 }] }])
+    const b = makeEvent('b', [{ code: 'B', lat: 1, lon: 1, points: [{ epochSec: 101, intensity: 2.0 }] }])
+    const { frames } = mergeEvents([a, b], 1)
+    expect(frames).toHaveLength(2)
+    expect(frames[0].indices[1]).toBe(-1)
+  })
+
+  test('安全弁: 同じ秒・同じ観測点に 2 つの値があれば大きい方を採る', () => {
+    const a = makeEvent('a', [{ code: 'A', lat: 0, lon: 0, points: [{ epochSec: 100, intensity: 1.0 }] }])
+    const b = makeEvent('b', [{ code: 'A', lat: 0, lon: 0, points: [{ epochSec: 100, intensity: 4.0 }] }])
+    const high = mergeEvents([b], 1).frames[0].indices[0]
+    expect(mergeEvents([a, b], 1).frames[0].indices[0]).toBe(high)
+    expect(mergeEvents([b, a], 1).frames[0].indices[0]).toBe(high)
+  })
 })

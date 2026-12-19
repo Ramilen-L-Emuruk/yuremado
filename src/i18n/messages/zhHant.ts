@@ -1936,7 +1936,7 @@ export const zhHant: Messages = {
       },
     },
     replay: {
-      note: '重播指定日期時間的地震訊息、海嘯、緊急地震警報（2020年11月18日以後。緊急地震警報僅限2022年7月20日以後）。即時震度只能重播最近的期間與下方的地震。',
+      note: '重播指定日期時間的地震訊息、海嘯、緊急地震警報（2020年11月18日以後。緊急地震警報僅限2022年7月20日以後）。即時震度只能重播最近的期間、下方的地震與已載入的波形的範圍。',
       archives: {
         label: '已收錄的地震',
         description: '從這裡重播會重現地震訊息、海嘯，但不包含即時震度。如有需要，請從下方的「匯入 K-NET 資料」載入。',
@@ -1961,6 +1961,12 @@ export const zhHant: Messages = {
       },
       since: (at: string) => `自 ${at} 起`,
       reset: '重設',
+      kyoshinStatus: {
+        found: (n: number, from: string, to: string, inRange: boolean) =>
+          `搖晃：已載入的波形（${n} 個測站）・記錄 ${from}〜${to}・${inRange ? '現在在記錄範圍內' : '現在在記錄範圍外（保持空白）'}`,
+        none: '搖晃：沒有已載入的波形',
+        failed: '搖晃：無法讀出已載入的波形',
+      },
     },
     knet: {
       importing: '匯入中…',
@@ -1971,9 +1977,14 @@ export const zhHant: Messages = {
       row: {
         label: '載入地震波形資料',
         description: '選擇從防災科研（NIED）網站下載的 K-NET/KiK-net 地震波形檔案（ZIP）後，即可在「即時」分頁重播該地震的搖晃。一次選擇多個檔案時，會合併為1個地震載入。資料只儲存在此裝置上，不會傳送到外部。',
-        hint: '只能載入上方地震列表中的地震',
+        hint: '列表中沒有的地震的波形也可以載入。要用於重播的搖晃，請打開下方的開關',
       },
-      noArchive: (at: string) => `找不到與此地震（${at}）對應的資料`,
+      unbound: (origin: string, n: number, from: string, to: string, excluded: number | null) =>
+        `${origin} 的地震：${n} 個測站・${from}〜${to}${excluded ? `（排除 ${excluded} 個測站）` : ''}`,
+      importedOnly: {
+        label: '重播的搖晃只用已載入的波形顯示',
+        description: '打開後，重播中的即時震度只來自已載入的波形。沒有波形的時刻保持空白，不切換到其他來源。電文照常接收。',
+      },
       saveFailed: '儲存失敗（此裝置可能無法使用儲存功能）',
       deleteFailed: '刪除失敗（此裝置可能無法使用儲存功能）',
     },

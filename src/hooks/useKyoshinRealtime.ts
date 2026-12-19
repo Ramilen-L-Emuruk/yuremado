@@ -6,7 +6,7 @@ import {
   FETCH_OFFSET_MS,
   type KyoshinFrame,
 } from '../services/kyoshinSource'
-import { createLocalKyoshinArchiveSource } from '../services/kyoshinLocalArchiveSource'
+import { ALL_IMPORTED_KYOSHIN_ID, createLocalKyoshinArchiveSource, type LocalKyoshinLoadReport } from '../services/kyoshinLocalArchiveSource'
 import { createFrameQueue } from '../utils/kyoshinFrameQueue'
 import type { EEWAlert } from '../types/earthquake'
 import { diffHypoInfoEvents, type HypoInfoPendingMissing } from '../utils/eewHypoInfoDiff'
@@ -62,6 +62,11 @@ export interface KyoshinRealtime {
   warmup: KyoshinWarmup | null
   /** 抜けた区間の取り直し（リプレイの全滅区間・ライブの途切れ。→ {@link KyoshinBackfill}）。無ければ `null`。 */
   backfill: KyoshinBackfill | null
+  /**
+   * 手元の波形（`localArchiveId` の供給）の読み込みの結果。手元の波形を使っていない・まだ読み終えていなければ `null`。
+   * `supplyKey` が今の供給と同じものだけを返す（前の供給の結果を残さない）。
+   */
+  localLoad: LocalKyoshinLoadReport | null
 }
 
 /**
@@ -89,6 +94,11 @@ const LOG_THROTTLE_MS = 60_000
  * トリガー時刻のずれ）を起動直後に一括enqueueするため、既定値のままだと理論上は
  * 上限超過分（最も未来のフレーム）が黙って捨てられうる。実際のK-NET記録は数分程度で
  * 既定値でも十分収まる想定だが、契約を明示的に満たすため十分な余裕を持った値を渡す。
+ *
+ * **読み込んだ波形すべての供給（`ALL_IMPORTED_KYOSHIN_ID`）には上限を置かない**（`Infinity`）。読み込んだ地震の
+ * 数だけフレームが増え（1 地震 150〜300 秒）、30 地震前後で 7200 件を超えて後ろの地震が黙って捨てられるため。
+ * キューが持つのは供給元の控えにあるフレームへの参照だけで、震度の配列を複製しないので、上限を外しても
+ * 増えるのは参照の数だけ。始まりより前のフレームは積まない（`firstFrameToEnqueue`）
  */
 const LOCAL_ARCHIVE_QUEUE_MAX_SIZE = 7200
 
@@ -102,7 +112,7 @@ const LOCAL_ARCHIVE_QUEUE_MAX_SIZE = 7200
  * （能登 2024-01-01 16:18:45 の地震で、Yahoo の第 2 報（警報）が 16:18:51.1 に出て、DMDATA の
  * 第 1 報（予報・51.6 受信）を追い越した。予報の発表から警報への格上げが再生では起きなかった）。
  */
-const REPLAY_RELEASE_LAG_MS = FETCH_OFFSET_MS
+export const REPLAY_RELEASE_LAG_MS = FETCH_OFFSET_MS
 
 /**
  * 供給を作り直したときに返す空の震度列。
@@ -157,6 +167,8 @@ export function useKyoshinRealtime(
   const [error, setError] = useState(false)
   const [warmup, setWarmup] = useState<KyoshinWarmup | null>(null)
   const [backfill, setBackfill] = useState<KyoshinBackfill | null>(null)
+  // 手元の波形の読み込みの結果。どの供給のものかを一緒に持ち、今の供給と違えば返さない
+  const [localLoad, setLocalLoad] = useState<{ supplyKey: string; report: LocalKyoshinLoadReport } | null>(null)
   // 現在 sites に反映済みの観測点集合の識別子（Yahoo では siteConfigId）。
   const currentSitesKeyRef = useRef<string | null>(null)
   const prevHypoInfoRef = useRef<YahooHypoInfoItem[]>([])
@@ -208,6 +220,18 @@ export function useKyoshinRealtime(
     setIndicesSiteConfigId(null)
     setError(false)
   }
+  // 読み込んだ波形すべての供給（設定「再生の揺れを読み込んだ波形だけで出す」）へ入る・出るときも落とす。
+  // 収録済みの地震の境を跨ぐのと違い、これは取得元を切り替える操作で、前の取得元の最後の震度は新しい取得元の値ではない。
+  // 落とさないと、切り替えた先に記録の無い時刻では、前の取得元の震度が残り続ける（「記録の無い時刻は空のまま」に反する）
+  const importedOnlySupply = localArchiveId === ALL_IMPORTED_KYOSHIN_ID
+  const [prevImportedOnlySupply, setPrevImportedOnlySupply] = useState(importedOnlySupply)
+  if (prevImportedOnlySupply !== importedOnlySupply) {
+    setPrevImportedOnlySupply(importedOnlySupply)
+    setIndices(EMPTY_INDICES)
+    setDataTime('')
+    setIndicesSiteConfigId(null)
+    setError(false)
+  }
 
   useEffect(() => {
     if (!enabled) return
@@ -219,9 +243,17 @@ export function useKyoshinRealtime(
     prevHypoInfoRef.current = []
     pendingMissingRef.current = new Map()
 
-    const queue = createFrameQueue<KyoshinFrame>(localArchiveId != null ? LOCAL_ARCHIVE_QUEUE_MAX_SIZE : undefined)
+    // 前の供給の読み込みの結果を残さない（同じ供給へ戻ったときに、読み終える前の古い結果を返さないため）
+    setLocalLoad(null)
+    const queue = createFrameQueue<KyoshinFrame>(
+      localArchiveId === ALL_IMPORTED_KYOSHIN_ID ? Infinity
+        : localArchiveId != null ? LOCAL_ARCHIVE_QUEUE_MAX_SIZE
+          : undefined,
+    )
     const source = localArchiveId != null
-      ? createLocalKyoshinArchiveSource(localArchiveId)
+      ? createLocalKyoshinArchiveSource(localArchiveId, (report) => {
+          if (active) setLocalLoad({ supplyKey, report })
+        })
       : timeOffset != null
         ? createYahooArchiveSource(timeOffset)
         : createYahooLiveSource()
@@ -373,5 +405,8 @@ export function useKyoshinRealtime(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, timeOffset, localArchiveId])
 
-  return { sites, indices, dataTime, sitesSiteConfigId, indicesSiteConfigId, error, supplyKey, warmup, backfill }
+  return {
+    sites, indices, dataTime, sitesSiteConfigId, indicesSiteConfigId, error, supplyKey, warmup, backfill,
+    localLoad: localLoad != null && localLoad.supplyKey === supplyKey ? localLoad.report : null,
+  }
 }

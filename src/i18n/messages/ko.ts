@@ -1946,7 +1946,7 @@ export const ko: Messages = {
       },
     },
     replay: {
-      note: '지정한 날짜와 시각의 지진 정보·지진해일·긴급 지진 속보를 재생합니다(2020年11月18日 이후. 긴급 지진 속보만 2022年7月20日 이후). 실시간 진도는 최근 기간과 아래 지진에서만 재생할 수 있습니다.',
+      note: '지정한 날짜와 시각의 지진 정보·지진해일·긴급 지진 속보를 재생합니다(2020年11月18日 이후. 긴급 지진 속보만 2022年7月20日 이후). 실시간 진도는 최근 기간과 아래 지진·불러온 파형의 범위에서만 재생할 수 있습니다.',
       archives: {
         label: '수록된 지진',
         description: '여기서 재생하면 지진 정보·지진해일은 재현되지만 실시간 진도는 포함되지 않습니다. 필요하면 아래의 "K-NET 데이터 가져오기"에서 불러오세요.',
@@ -1971,6 +1971,12 @@ export const ko: Messages = {
       },
       since: (at: string) => `${at}부터`,
       reset: '초기화',
+      kyoshinStatus: {
+        found: (n: number, from: string, to: string, inRange: boolean) =>
+          `흔들림: 불러온 파형(${n}개 지점) · 기록 ${from}~${to} · ${inRange ? '지금은 기록 범위 안' : '지금은 기록 범위 밖(빈 채로)'}`,
+        none: '흔들림: 불러온 파형이 없습니다',
+        failed: '흔들림: 불러온 파형을 읽을 수 없습니다',
+      },
     },
     knet: {
       importing: '가져오는 중…',
@@ -1981,9 +1987,14 @@ export const ko: Messages = {
       row: {
         label: '지진 파형 데이터 불러오기',
         description: '방재과학기술연구소(NIED) 사이트에서 내려받은 K-NET/KiK-net 지진 파형 파일(ZIP)을 선택하면 그 지진의 흔들림을 "실시간" 탭에서 재생할 수 있습니다. 여러 파일을 한꺼번에 선택하면 하나의 지진으로 묶어 불러옵니다. 데이터는 이 기기에만 저장되며 외부로 보내지 않습니다.',
-        hint: '위 지진 목록에 있는 지진만 불러올 수 있습니다',
+        hint: '목록에 없는 지진의 파형도 불러올 수 있습니다. 재생의 흔들림에 쓰려면 아래 스위치를 켜 주세요',
       },
-      noArchive: (at: string) => `이 지진(${at})에 해당하는 데이터를 찾을 수 없습니다`,
+      unbound: (origin: string, n: number, from: string, to: string, excluded: number | null) =>
+        `${origin} 지진: ${n}개 지점 · ${from}~${to}${excluded ? `(${excluded}개 지점 제외)` : ''}`,
+      importedOnly: {
+        label: '재생의 흔들림을 불러온 파형만으로 표시',
+        description: '켜면 재생 중의 실시간 진도는 불러온 파형에서만 나옵니다. 파형이 없는 시각은 빈 채로 두고, 다른 출처로 바꾸지 않습니다. 전문은 지금처럼 받습니다.',
+      },
       saveFailed: '저장하지 못했습니다(이 기기에서는 저장 기능을 쓸 수 없을 수 있습니다)',
       deleteFailed: '삭제하지 못했습니다(이 기기에서는 저장 기능을 쓸 수 없을 수 있습니다)',
     },

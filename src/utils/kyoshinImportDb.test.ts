@@ -29,7 +29,7 @@ describe('kyoshinImportDb', () => {
   test('正: 保存したイベントをarchiveId単位で読み出せる', async () => {
     const archiveId = 'test-archive-basic'
     const event = makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }])
-    expect(await saveImportedEvent(archiveId, event)).toBe(true)
+    expect(await saveImportedEvent(archiveId, event, 0, 'test.zip')).toBe(true)
 
     const events = await listImportedEvents(archiveId)
     expect(events).toHaveLength(1)
@@ -40,8 +40,8 @@ describe('kyoshinImportDb', () => {
   test('対照: 別のarchiveIdのデータは混ざらない', async () => {
     const archiveA = 'test-archive-a'
     const archiveB = 'test-archive-b'
-    await saveImportedEvent(archiveA, makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }]))
-    await saveImportedEvent(archiveB, makeEvent('20181005090000', [{ code: 'BBB', lat: 2, lon: 2, intensity: 4.0 }]))
+    await saveImportedEvent(archiveA, makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }]), 0, 'test.zip')
+    await saveImportedEvent(archiveB, makeEvent('20181005090000', [{ code: 'BBB', lat: 2, lon: 2, intensity: 4.0 }]), 0, 'test.zip')
 
     expect(await countImportedEvents(archiveA)).toBe(1)
     expect(await countImportedEvents(archiveB)).toBe(1)
@@ -52,16 +52,27 @@ describe('kyoshinImportDb', () => {
   test('安全弁: 同じイベント（同じorigin）を再インポートしても重複しない（冪等性）', async () => {
     const archiveId = 'test-archive-idempotent'
     const event = makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }])
-    await saveImportedEvent(archiveId, event)
-    await saveImportedEvent(archiveId, event)
-    await saveImportedEvent(archiveId, event)
+    await saveImportedEvent(archiveId, event, 0, 'test.zip')
+    await saveImportedEvent(archiveId, event, 0, 'test.zip')
+    await saveImportedEvent(archiveId, event, 0, 'test.zip')
     expect(await countImportedEvents(archiveId)).toBe(1)
+    expect((await listImportedEvents(archiveId))[0].stationSeries).toHaveLength(1)
+  })
+
+  test('正: 同じ地震の別の ZIP（K-NET と KiK-net）は上書きせず、観測点を足し合わせる', async () => {
+    const archiveId = 'test-archive-knet-kik'
+    await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'HKD127', lat: 1, lon: 1, intensity: 6.0 }]), 1, 'knet.zip')
+    await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'IBUH01', lat: 2, lon: 2, intensity: 5.0 }]), 2, 'kik.zip')
+    expect(await countImportedEvents(archiveId)).toBe(1)
+    const [event] = await listImportedEvents(archiveId)
+    expect(event.stationSeries.map((s) => s.stationCode).sort()).toEqual(['HKD127', 'IBUH01'])
+    expect(event.peakIntensity).toBe(6.0)
   })
 
   test('正: 複数イベントをOrigin Time昇順で返す（保存順ではない）', async () => {
     const archiveId = 'test-archive-order'
-    await saveImportedEvent(archiveId, makeEvent('20180906061139', [{ code: 'AAA', lat: 1, lon: 1, intensity: 3.0 }]))
-    await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'BBB', lat: 2, lon: 2, intensity: 5.0 }]))
+    await saveImportedEvent(archiveId, makeEvent('20180906061139', [{ code: 'AAA', lat: 1, lon: 1, intensity: 3.0 }]), 0, 'test.zip')
+    await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'BBB', lat: 2, lon: 2, intensity: 5.0 }]), 0, 'test.zip')
 
     const events = await listImportedEvents(archiveId)
     expect(events.map((e) => e.originTimeJst)).toEqual(['20180906030800', '20180906061139'])
@@ -69,7 +80,7 @@ describe('kyoshinImportDb', () => {
 
   test('正: deleteImportedEventsでアーカイブ単位の全件を削除できる', async () => {
     const archiveId = 'test-archive-delete'
-    await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }]))
+    await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }]), 0, 'test.zip')
     expect(await countImportedEvents(archiveId)).toBe(1)
 
     expect(await deleteImportedEvents(archiveId)).toBe(true)
@@ -83,8 +94,8 @@ describe('kyoshinImportDb', () => {
 
   test('getMergedKyoshinArchive: 複数イベントを統合したLocalKyoshinArchiveを返す', async () => {
     const archiveId = 'test-archive-merged'
-    await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }]))
-    await saveImportedEvent(archiveId, makeEvent('20181005090000', [{ code: 'BBB', lat: 2, lon: 2, intensity: 4.0 }]))
+    await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }]), 0, 'test.zip')
+    await saveImportedEvent(archiveId, makeEvent('20181005090000', [{ code: 'BBB', lat: 2, lon: 2, intensity: 4.0 }]), 0, 'test.zip')
 
     const archive = await getMergedKyoshinArchive(archiveId, 1)
     expect(archive).not.toBeNull()
@@ -108,7 +119,7 @@ describe('kyoshinImportDb', () => {
     }
 
     // 回復後は次の成功した操作でフラグが戻ること（一度失敗すると恒久的にtrueへ張り付かない）。
-    await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }]))
+    await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }]), 0, 'test.zip')
     expect(hasImportStorageError()).toBe(false)
   })
 
@@ -124,13 +135,14 @@ describe('kyoshinImportDb', () => {
   })
 
   test('安全弁: deleteImportedEventsは読み取りに失敗した場合、0件でも成功したと偽らずfalseを返す', async () => {
+    // 消す対象は鍵だけ読む（波形を読み出さない）ので、鍵の読み取りを失敗させる
     const archiveId = 'test-archive-delete-failure'
-    const original = IDBIndex.prototype.getAll
-    IDBIndex.prototype.getAll = () => { throw new Error('simulated read failure') }
+    const original = IDBIndex.prototype.getAllKeys
+    IDBIndex.prototype.getAllKeys = () => { throw new Error('simulated read failure') }
     try {
       expect(await deleteImportedEvents(archiveId)).toBe(false)
     } finally {
-      IDBIndex.prototype.getAll = original
+      IDBIndex.prototype.getAllKeys = original
     }
   })
 })

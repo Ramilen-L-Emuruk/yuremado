@@ -170,6 +170,12 @@ export interface AppSettings extends QuakeListSettings {
    */
   dmdataKeyReentryNotice: boolean
   dmdataTestDelivery: boolean      // 試験報・訓練報を受信する（検証用）。DMDATA の配信テスト VXSE42 等と、強震モニタの緊急地震速報の訓練報（→ admitTrainingEew）
+  /**
+   * 再生の揺れ（リアルタイム震度）を、設定の窓で読み込んだ K-NET/KiK-net の波形だけで出す（動画の制作用）。入れている間の再生は、
+   * 時刻を問わず読み込んだ波形だけを使い、記録の無い時刻は空のまま（ほかの取得元へ切り替えない）。電文の取得は変わらない。
+   * ライブには効かない（2026-12-19 ユーザー選択「端末に保存する切り替え (Recommended)」）
+   */
+  replayImportedKyoshinOnly: boolean
   ttsEnabled: boolean              // 読み上げる（声は ttsVoice）
   /**
    * 読み上げの声。`system` は端末の声（Web Speech API）。`voicevox` でも VOICEVOX に繋がらない報は端末の声で読む
@@ -424,6 +430,7 @@ export const DEFAULTS: AppSettings = {
   dmdataApiKey: '',
   dmdataKeyReentryNotice: false,
   dmdataTestDelivery: false,
+  replayImportedKyoshinOnly: false,
   ttsEnabled: false,
   ttsVoice: 'system',
   ttsQuietEnabled: false,
@@ -742,6 +749,7 @@ export function sanitize(partial: Partial<AppSettings>): AppSettings {
     dmdataApiKey: ensureString(partial.dmdataApiKey, DEFAULTS.dmdataApiKey),
     dmdataKeyReentryNotice: ensureBool(partial.dmdataKeyReentryNotice, DEFAULTS.dmdataKeyReentryNotice),
     dmdataTestDelivery: ensureBool(partial.dmdataTestDelivery, DEFAULTS.dmdataTestDelivery),
+    replayImportedKyoshinOnly: ensureBool(partial.replayImportedKyoshinOnly, DEFAULTS.replayImportedKyoshinOnly),
     ttsEnabled: ensureBool(partial.ttsEnabled, DEFAULTS.ttsEnabled),
     ttsVoice: ensureOneOf(partial.ttsVoice, TTS_VOICES, DEFAULTS.ttsVoice),
     ttsQuietEnabled: ensureBool(partial.ttsQuietEnabled, DEFAULTS.ttsQuietEnabled),

@@ -91,11 +91,23 @@ export function mergeEvents(
   const { stationOrder, siteCoords } = buildGlobalStationRegistry(events)
   const stationIndexOf = new Map(stationOrder.map((code, i) => [code, i]))
 
-  const frames: LocalKyoshinFrame[] = []
+  // 記録の時刻が重なるイベント（本震の数分後の余震など）は、同じ秒のフレームを 1 枚に合わせる。
+  // 別々に並べると、再生のキューは同じ時刻のうち最後の 1 枚だけを出すので、前のイベントの観測点が欠測に見える。
+  // 同じ観測点に両方の値があれば大きい方を採る（その秒にその観測点で観測された揺れのうち強い方）。
+  const byTime = new Map<string, LocalKyoshinFrame>()
   for (const ev of events) {
-    frames.push(...buildEventFrames(ev, stationIndexOf, stationOrder.length, stepSec))
+    for (const frame of buildEventFrames(ev, stationIndexOf, stationOrder.length, stepSec)) {
+      const existing = byTime.get(frame.time)
+      if (!existing) {
+        byTime.set(frame.time, frame)
+        continue
+      }
+      for (let i = 0; i < frame.indices.length; i++) {
+        if (frame.indices[i] > existing.indices[i]) existing.indices[i] = frame.indices[i]
+      }
+    }
   }
-  frames.sort((a, b) => a.time.localeCompare(b.time))
+  const frames = [...byTime.values()].sort((a, b) => a.time.localeCompare(b.time))
 
   return { stationOrder, siteCoords, frames }
 }

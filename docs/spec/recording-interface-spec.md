@@ -307,6 +307,34 @@ Yahoo hypoInfo の両方から同一 EEW の消滅を検出すると、同じ状
 **`start(iso)` が範囲外の時刻で弾かれたときも `error` が出る** —— 出ないと、外からは
 「開始したのに何も起きない」としか見えない。
 
+### 再生の揺れの取得元（イベントではなく、呼んだ時点の値を返す口）
+
+動画で、リアルタイム震度を本人が読み込んだ K-NET/KiK-net の波形から出すための口（→ [`settings-pwa-spec.md`](settings-pwa-spec.md) §6
+「再生の揺れを読み込んだ波形だけで出す」）。録画の前にここを読んで確かめ、台帳に残す。
+
+| 口 | 意味 |
+|---|---|
+| `setKyoshinSource('imported' \| 'default')` | 設定「再生の揺れを読み込んだ波形だけで出す」を入れる（`imported`）・切る（`default`）。設定は端末に残る。ほかの値は投げる |
+| `kyoshin()` | 下の欄を持つ値を返す |
+
+| 欄 | 中身 |
+|---|---|
+| `source` | 設定で選んでいる取得元（`imported` / `default`） |
+| `replaying` | 再生中か |
+| `supply` | いま実際に使っている供給。`imported`（読み込んだ波形すべて）／`archive`（収録済みの地震に紐づく波形。`archiveId` に id）／`default`（それ以外） |
+| `load` | 手元の波形の読み込み。`loading` / `found` / `none`（波形が無い）/ `failed`（読めない）。手元の波形を使っていなければ `null` |
+| `stationCount`・`frameCount` | 観測点数・1 秒ごとのフレーム数（読み終えるまで `null`） |
+| `ranges` | 記録が続いている区間（`start`・`end` は ISO 8601。両端を含む） |
+| `events` | 合わせた波形ごとの `originTimeJst`（日本時間 `YYYYMMDDHHMMSS`）・`stationCount`・`excludedStations`・`start`・`end` |
+| `excludedStations` | 外した観測点の合計（数えていない波形が混じれば `null`） |
+| `inRange` | 画面に出ている震度の時刻（再生の時刻から放出の遅れを引いたもの）が記録の範囲内か。手元の波形を読み終えていなければ `null` |
+| `now` | 再生の時刻（ISO 8601） |
+
+`imported` を選んだ再生は、範囲外・読み込み失敗でもほかの取得元へ切り替えない（空のまま）。
+切り替えは再生中でも効く（供給を作り直し、前の取得元の震度は画面から落とす。時間軸は変わらない）。
+切り替えた直後は `load` が `loading` に戻るので、録画の前は `found` になるのを待つ。
+再生中に波形を読み込み・削除しても、流れている供給には反映しない（再生を始め直すと反映する）。
+
 ## 5. 読み上げの持ち主を辿る
 
 `speechStart` と `sound` と `alert` は `telegram` を持つ。中身:
@@ -463,3 +491,4 @@ function isAdopted(speechStart, adoptedTelegramSeqs) {
 - 2026-10-30: 最大階級 0 の長周期地震動観測情報も読み上げへ回るようにしたので、`notDispatched` の例から外した（§4「電文の受信」）
 - 2026-11-02: 地震情報の付加文も地震カードの「気象庁からの補足」に畳んだので、`telegramText` を共有する箇所に地震情報の補足を足し、その `subject`（`quake:<eventKey>`。地震カードの鍵）を書いた（§4「画面の変化」）
 - 2026-11-04: 時報の音（`sound: 'timeSignal'`）と声（`topic: 'timeSignal'`）も記録に載るようにした（どちらも `telegram` は空）。
+- 2026-12-19: 再生の揺れの取得元の口（`kyoshin()`・`setKyoshinSource()`）を足した（§4「再生の制御」の下）。

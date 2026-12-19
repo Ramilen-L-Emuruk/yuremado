@@ -1,6 +1,8 @@
 // 設定の窓「K-NETデータの取り込み」用フック。NIEDから利用者が手動でダウンロードした
 // K-NET/KiK-netの生ZIPを受け取り、震度時系列を算出してIndexedDBへ保存する。
-// 対応する収録済みアーカイブ（HistoricalArchiveMeta）は、ZIPヘッダーのOrigin Timeから自動検出する。
+// 収録済みの地震（HistoricalArchiveMeta）に当たるZIPはその地震へ紐づける（ZIPヘッダーのOrigin Timeで判定）。
+// 当たらないZIPは「読み込んだ波形」として保存する（地震の一覧には足さないので、電文の取得経路は変わらない。
+// 再生で使うかは設定「再生の揺れを読み込んだ波形だけで出す」で選ぶ）。
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { HistoricalArchiveIndex } from '../types/historicalArchive'
 import { findCoveringArchiveSync } from '../services/localArchiveReplay'
@@ -8,7 +10,10 @@ import { historicalArchiveLabel } from '../utils/historicalArchiveLabel'
 import { useMessages } from '../i18n/I18nProvider'
 import { buildEventResultFromZip, parseJstTimestamp } from '../utils/knet/buildEventResultFromZip'
 import { STEP_SEC_DEFAULT } from '../utils/knet/intensityCommon'
-import { countImportedEvents, deleteImportedEvents, hasImportStorageError, onImportsChanged, saveImportedEvent } from '../utils/kyoshinImportDb'
+import {
+  countImportedEvents, deleteImportedEvent, deleteImportedEvents, hasImportStorageError, listImportedEventSummaries, onImportsChanged,
+  saveImportedEvent, UNBOUND_IMPORT_ARCHIVE_ID, type ImportedEventSummary,
+} from '../utils/kyoshinImportDb'
 
 export interface KyoshinImportSummary {
   archiveId: string
@@ -20,8 +25,6 @@ export interface KyoshinImportSummary {
  * 取り込めなかったファイル。画面の文は理由（`kind`）から辞書で組む。理由の分からない失敗だけ、投げられた文（`message`）をそのまま出す。
  */
 export type KyoshinImportFileError =
-  /** 対応する収録済みの地震が無い。`originTime` は ZIP の発生時刻 */
-  | { fileName: string; kind: 'noArchive'; originTime: Date }
   /** 端末へ保存できなかった */
   | { fileName: string; kind: 'saveFailed' }
   /**
@@ -40,6 +43,12 @@ export interface KyoshinImportExclusion {
 export interface UseKyoshinImportResult {
   /** インポート済みイベントが1件以上あるアーカイブだけを列挙する。 */
   summaries: KyoshinImportSummary[]
+  /** 収録済みの地震に当たらず「読み込んだ波形」として保存したもの（発生時刻の昇順） */
+  unbound: ImportedEventSummary[]
+  /** 削除中の「読み込んだ波形」の`importId`。削除中でなければnull。 */
+  deletingImportId: string | null
+  /** 「読み込んだ波形」を 1 件消す */
+  deleteUnbound: (importId: string) => Promise<void>
   /** ZIPの取り込み処理中か（削除中はここに含めない。ボタンの表示文言を取り違えないため）。 */
   importing: boolean
   /** 削除処理中のアーカイブID（同時に複数は削除できない前提）。削除中でなければnull。 */
@@ -67,11 +76,17 @@ export function useKyoshinImport(historicalArchives: HistoricalArchiveIndex): Us
   const [exclusions, setExclusions] = useState<KyoshinImportExclusion[]>([])
   const [deleteFailed, setDeleteFailed] = useState(false)
   const [storageError, setStorageError] = useState(false)
+  const [unbound, setUnbound] = useState<ImportedEventSummary[]>([])
+  const [deletingImportId, setDeletingImportId] = useState<string | null>(null)
 
   const refresh = useCallback(() => {
-    void Promise.all(historicalArchives.map(async (a) => [a.id, await countImportedEvents(a.id)] as const))
-      .then((pairs) => {
+    void Promise.all([
+      Promise.all(historicalArchives.map(async (a) => [a.id, await countImportedEvents(a.id)] as const)),
+      listImportedEventSummaries(UNBOUND_IMPORT_ARCHIVE_ID),
+    ])
+      .then(([pairs, unboundList]) => {
         setCounts(Object.fromEntries(pairs))
+        setUnbound(unboundList)
         setStorageError(hasImportStorageError())
       })
   }, [historicalArchives])
@@ -106,11 +121,7 @@ export function useKyoshinImport(historicalArchives: HistoricalArchiveIndex): Us
           const { event, excludedStations } = buildEventResultFromZip(zip, STEP_SEC_DEFAULT)
           const originTime = parseJstTimestamp(event.originTimeJst)
           const meta = findCoveringArchiveSync(historicalArchives, originTime, new Date(originTime.getTime() + 1))
-          if (!meta) {
-            fileErrors.push({ fileName: file.name, kind: 'noArchive', originTime })
-            continue
-          }
-          if (!(await saveImportedEvent(meta.id, event))) {
+          if (!(await saveImportedEvent(meta?.id ?? UNBOUND_IMPORT_ARCHIVE_ID, event, excludedStations, file.name))) {
             fileErrors.push({ fileName: file.name, kind: 'saveFailed' })
             continue
           }
@@ -139,5 +150,18 @@ export function useKyoshinImport(historicalArchives: HistoricalArchiveIndex): Us
     }
   }, [])
 
-  return { summaries, importing, deletingArchiveId, errors, exclusions, deleteFailed, storageError, importFiles, deleteArchive }
+  const deleteUnbound = useCallback(async (importId: string) => {
+    setDeletingImportId(importId)
+    setDeleteFailed(false)
+    try {
+      if (!(await deleteImportedEvent(importId))) setDeleteFailed(true)
+    } finally {
+      setDeletingImportId(null)
+    }
+  }, [])
+
+  return {
+    summaries, unbound, importing, deletingArchiveId, deletingImportId, errors, exclusions, deleteFailed, storageError,
+    importFiles, deleteArchive, deleteUnbound,
+  }
 }

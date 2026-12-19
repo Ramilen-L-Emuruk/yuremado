@@ -1939,7 +1939,7 @@ export const ptBR: Messages = {
       },
     },
     replay: {
-      note: 'Reproduz informações sobre terremotos, tsunamis e Alertas Urgentes de Terremoto a partir da data e hora indicadas (desde 2020年11月18日; Alertas Urgentes de Terremoto só desde 2022年7月20日). A intensidade em tempo real só pode ser reproduzida para o período recente e para os terremotos abaixo.',
+      note: 'Reproduz informações sobre terremotos, tsunamis e Alertas Urgentes de Terremoto a partir da data e hora indicadas (desde 2020年11月18日; Alertas Urgentes de Terremoto só desde 2022年7月20日). A intensidade em tempo real só pode ser reproduzida para o período recente, para os terremotos abaixo e para o intervalo das formas de onda carregadas.',
       archives: {
         label: 'Terremotos disponíveis',
         description: 'Reproduzindo a partir daqui, a informação sobre terremotos e tsunami é reproduzida, mas a intensidade em tempo real não. Se precisar, carregue-a em "Importar dados K-NET" abaixo.',
@@ -1964,6 +1964,12 @@ export const ptBR: Messages = {
       },
       since: (at: string) => `desde ${at}`,
       reset: 'Redefinir',
+      kyoshinStatus: {
+        found: (n: number, from: string, to: string, inRange: boolean) =>
+          `Tremor: formas de onda carregadas (${n} estações) · registro ${from}–${to} · ${inRange ? 'agora dentro do registro' : 'agora fora do registro (em branco)'}`,
+        none: 'Tremor: nenhuma forma de onda carregada',
+        failed: 'Tremor: não foi possível ler as formas de onda carregadas',
+      },
     },
     knet: {
       importing: 'Importando…',
@@ -1974,9 +1980,14 @@ export const ptBR: Messages = {
       row: {
         label: 'Carregar dados de forma de onda',
         description: 'Escolha arquivos (ZIP) de forma de onda K-NET/KiK-net baixados do site do NIED para reproduzir o tremor desse terremoto na aba "Tempo real". Vários arquivos escolhidos juntos são carregados como um só terremoto. Os dados ficam só neste dispositivo e não são enviados para fora.',
-        hint: 'Só terremotos da lista acima podem ser carregados',
+        hint: 'Também é possível carregar formas de onda de terremotos fora da lista. Para usá-las no tremor da reprodução, ligue a opção abaixo',
       },
-      noArchive: (at: string) => `Nenhum dado encontrado para este terremoto (${at})`,
+      unbound: (origin: string, n: number, from: string, to: string, excluded: number | null) =>
+        `Terremoto (${origin}): ${n} estações · ${from}–${to}${excluded ? ` (${excluded} estações excluídas)` : ''}`,
+      importedOnly: {
+        label: 'Mostrar o tremor da reprodução só com as formas de onda carregadas',
+        description: 'Ligado, a intensidade em tempo real durante a reprodução vem só das formas de onda carregadas. Horários sem formas de onda ficam em branco, e nenhuma outra fonte é usada. Os telegramas continuam sendo recebidos.',
+      },
       saveFailed: 'Falha ao salvar (o salvamento pode não estar disponível neste dispositivo)',
       deleteFailed: 'Falha ao excluir (o salvamento pode não estar disponível neste dispositivo)',
     },

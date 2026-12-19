@@ -16,7 +16,7 @@ import type { SiteCoords } from './kyoshin'
 import type { KyoshinFrame, KyoshinSource } from './kyoshinSource'
 import type { LocalKyoshinArchive } from '../types/localKyoshinArchive'
 import { serverDate } from '../utils/clock'
-import { getMergedKyoshinArchive, onImportsChanged } from '../utils/kyoshinImportDb'
+import { getMergedAllImportedArchive, getMergedKyoshinArchive, onImportsChanged, type ImportedEventSummary } from '../utils/kyoshinImportDb'
 import { STEP_SEC_DEFAULT } from '../utils/knet/intensityCommon'
 import {
   WARMUP_BLOCK_SEC,
@@ -52,11 +52,70 @@ export function selectWarmupFrames(frames: readonly KyoshinFrame[], startMs: num
 const fileUrl = (id: string): string => `${import.meta.env.BASE_URL}data/historical-archives-kyoshin/${id}.json`
 
 /**
+ * 「読み込んだ波形をすべて合わせたもの」を指す供給の id（設定「再生の揺れを読み込んだ波形だけで出す」）。
+ * 収録済みの地震の id とは別で、静的ファイルは探さない（端末に読み込んだ波形だけが元）。
+ */
+export const ALL_IMPORTED_KYOSHIN_ID = 'imported-all'
+
+/** 記録が続いている区間（epoch ms、両端を含む）。 */
+export interface LocalKyoshinRange {
+  startMs: number
+  endMs: number
+}
+
+/**
+ * 読み込みの結果（画面の状態の行と、録画の道具が読む `window.__replay.kyoshin()` に出す）。
+ * `none` は元が無い（読み込んだ波形が 0 件・静的ファイルが未生成）、`failed` は読めなかった。
+ */
+export type LocalKyoshinLoadReport =
+  | {
+      kind: 'found'
+      stationCount: number
+      frameCount: number
+      /** フレームが続いている区間（時刻順）。間の空いた地震は別の区間になる */
+      ranges: LocalKyoshinRange[]
+      /** 合わせた波形ごとの要約。静的ファイル（取得スクリプトの出力）から読んだときは空 */
+      events: ImportedEventSummary[]
+    }
+  | { kind: 'none' }
+  | { kind: 'failed' }
+
+/** フレームの時刻から、続いている区間を組む（刻みより広く空いたら区間を分ける）。 */
+export function frameRanges(timesMs: readonly number[], stepMs: number): LocalKyoshinRange[] {
+  const ranges: LocalKyoshinRange[] = []
+  for (const t of timesMs) {
+    const last = ranges[ranges.length - 1]
+    if (last && t - last.endMs <= stepMs) last.endMs = Math.max(last.endMs, t)
+    else ranges.push({ startMs: t, endMs: t })
+  }
+  return ranges
+}
+
+/**
+ * 区間の終わりの 1 刻み後ろに、全観測点を欠測（-1）にしたフレームを足す。
+ *
+ * **記録の終わった後も最後の震度を出し続けない**ため。足さないと、キューは次のフレームまで最後のフレームを
+ * 画面に残すので、記録の範囲外の時刻に「揺れが続いている」ように見える。欠測は震度 0 ではないので、
+ * 地図は点を消し、検知は数えない。再生の始まりより前の地震の記録が「いまの値」として出るのもこれで防ぐ
+ * （キューは始まりの時刻までのフレームのうち最後のものを出すので、それが前の地震の欠測の印になる）。
+ */
+export function withEndMarkers(
+  frames: readonly KyoshinFrame[], ranges: readonly LocalKyoshinRange[], siteCount: number, sitesKey: string,
+): KyoshinFrame[] {
+  const stepMs = STEP_SEC_DEFAULT * 1000
+  const markers: KyoshinFrame[] = ranges.map((r) => {
+    const time = new Date(r.endMs + stepMs)
+    return { time, dataTime: time.toISOString(), sitesKey, indices: new Array<number>(siteCount).fill(-1) }
+  })
+  return [...frames, ...markers].sort((a, b) => a.time.getTime() - b.time.getTime())
+}
+
+/**
  * 取得結果。「未生成」（正常系・無警告）と「取得できたが壊れている／通信が失敗した」
  * （異常系・`setStalled(true)`で可視化する）を呼び出し側が区別できるようにする。
  */
 type LoadResult =
-  | { kind: 'found'; archive: LocalKyoshinArchive }
+  | { kind: 'found'; archive: LocalKyoshinArchive; events: ImportedEventSummary[]; prepared?: PreparedFrames }
   /** 404、または開発サーバーのSPAフォールバック。通常の配信環境で常に起きる正常系。 */
   | { kind: 'not-generated' }
   /** ネットワーク層の失敗・5xx等・JSON解析失敗・構造不正。ファイルが存在するのに壊れている場合を含む。 */
@@ -119,7 +178,65 @@ async function loadFromImportDb(id: string): Promise<LoadResult | null> {
     log.warn(`[kyoshinLocalArchive] ${id} のインポート済みデータの統合結果が不正です`)
     return { kind: 'failed', retryable: false }
   }
-  return { kind: 'found', archive }
+  return { kind: 'found', archive, events: [] }
+}
+
+/** 読み込んだ波形をすべて合わせる（{@link ALL_IMPORTED_KYOSHIN_ID}）。1 件も無ければ「未生成」。静的ファイルは探さない。 */
+async function loadAllImported(): Promise<LoadResult> {
+  let merged
+  try {
+    merged = await getMergedAllImportedArchive(ALL_IMPORTED_KYOSHIN_ID, STEP_SEC_DEFAULT)
+  } catch (err) {
+    log.warn('[kyoshinLocalArchive] 読み込んだ波形の取得に失敗しました（IndexedDB）', err)
+    return { kind: 'failed', retryable: true }
+  }
+  if (merged === null) return { kind: 'not-generated' }
+  if (!isLocalKyoshinArchive(merged.archive)) {
+    log.warn('[kyoshinLocalArchive] 読み込んだ波形の統合結果が不正です')
+    return { kind: 'failed', retryable: false }
+  }
+  return { kind: 'found', archive: merged.archive, events: merged.events }
+}
+
+/** 供給へ流す形に組んだフレーム。読み込みの控えと一緒に持ち、再生の始め直しのたびに組み直さない */
+interface PreparedFrames {
+  /** 流すフレーム（時刻順。読み込んだ波形すべての供給では終わりの欠測の印を含む） */
+  frames: KyoshinFrame[]
+  /** 記録が続いている区間 */
+  ranges: LocalKyoshinRange[]
+  /** 記録のフレーム数（欠測の印を含まない） */
+  recordedCount: number
+}
+
+function prepareFrames(id: string, archive: LocalKyoshinArchive): PreparedFrames {
+  const recorded: KyoshinFrame[] = archive.frames.map((frame) => ({
+    time: new Date(frame.time),
+    dataTime: frame.time,
+    sitesKey: id,
+    indices: frame.indices,
+  }))
+  const ranges = frameRanges(recorded.map((f) => f.time.getTime()), STEP_SEC_DEFAULT * 1000)
+  const frames = id === ALL_IMPORTED_KYOSHIN_ID ? withEndMarkers(recorded, ranges, archive.sites.length, id) : recorded
+  return { frames, ranges, recordedCount: recorded.length }
+}
+
+/**
+ * 流し始める位置。再生の始まりより十分前（`ENQUEUE_LOOKBACK_MS`）の最後のフレームから後ろだけを積む。
+ * 始まりより前のフレームはキューが最後の 1 枚しか出さないので、全部積んでも捨てられるだけ（助走は別に切り出す）。
+ * 前を積まないぶん、読み込んだ波形が多くてもキューに積む数が始まりより後ろの分で済む。
+ */
+const ENQUEUE_LOOKBACK_MS = 10_000
+export function firstFrameToEnqueue(frames: readonly KyoshinFrame[], startMs: number): number {
+  const limit = startMs - ENQUEUE_LOOKBACK_MS
+  let lo = 0
+  let hi = frames.length
+  // time <= limit の最後の位置を二分探索で探す（frames は時刻順）
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (frames[mid].time.getTime() <= limit) lo = mid + 1
+    else hi = mid
+  }
+  return Math.max(0, lo - 1)
 }
 
 function loadLocalKyoshinArchive(id: string): Promise<LoadResult> {
@@ -127,9 +244,10 @@ function loadLocalKyoshinArchive(id: string): Promise<LoadResult> {
   if (cached) return cached
 
   const promise = (async (): Promise<LoadResult> => {
-    const fromImportDb = await loadFromImportDb(id)
-    if (fromImportDb !== null) return fromImportDb
-    return loadStaticFile(id)
+    const loaded = id === ALL_IMPORTED_KYOSHIN_ID
+      ? await loadAllImported()
+      : (await loadFromImportDb(id)) ?? (await loadStaticFile(id))
+    return loaded.kind === 'found' ? { ...loaded, prepared: prepareFrames(id, loaded.archive) } : loaded
   })()
 
   cache.set(id, promise)
@@ -182,7 +300,7 @@ function loadStaticFile(id: string): Promise<LoadResult> {
       log.warn(`[kyoshinLocalArchive] ${id}.json の構造が不正です（capture-kyoshin-waveform.ts のバージョン不一致等）`)
       return { kind: 'failed', retryable: false }
     }
-    return { kind: 'found', archive: raw }
+    return { kind: 'found', archive: raw, events: [] }
   })()
 }
 
@@ -192,7 +310,11 @@ function loadStaticFile(id: string): Promise<LoadResult> {
  * ファイルが存在するのに壊れている・取得に失敗した場合は `setStalled(true)` で可視化する
  * （「地震活動が無い」のか「このソースが壊れている」のかを利用者が見分けられるようにするため）。
  */
-export function createLocalKyoshinArchiveSource(archiveId: string): KyoshinSource {
+export function createLocalKyoshinArchiveSource(
+  archiveId: string,
+  /** 読み込みの結果を 1 度だけ知らせる（停止の後は呼ばない）。知らせる先が無い呼び出しは `() => {}` を渡す */
+  onLoaded: (report: LocalKyoshinLoadReport) => void,
+): KyoshinSource {
   let active = false
   let sites: SiteCoords | null = null
 
@@ -211,24 +333,27 @@ export function createLocalKyoshinArchiveSource(archiveId: string): KyoshinSourc
       }
       loadLocalKyoshinArchive(archiveId).then((result) => {
         if (!active) return
-        if (result.kind === 'not-generated') { prefillOnce([]); return }
+        if (result.kind === 'not-generated') { onLoaded({ kind: 'none' }); prefillOnce([]); return }
         if (result.kind === 'failed') {
+          onLoaded({ kind: 'failed' })
           sink.setStalled(true)
           prefillOnce([])
           return
         }
         sites = result.archive.sites
         sink.setStalled(false)
-        const frames: KyoshinFrame[] = result.archive.frames.map((frame) => ({
-          time: new Date(frame.time),
-          dataTime: frame.time,
-          sitesKey: archiveId,
-          indices: frame.indices,
-        }))
+        const { frames, ranges, recordedCount } = result.prepared ?? prepareFrames(archiveId, result.archive)
+        onLoaded(ranges.length === 0
+          ? { kind: 'none' }
+          : { kind: 'found', stationCount: result.archive.sites.length, frameCount: recordedCount, ranges, events: result.events })
         // 助走は「再生開始時刻より前のフレーム」から切り出す。こちらは収録ぶんが手元に
         // そろっているので取得は要らず、どこまで遡るかだけを決めればよい。
-        prefillOnce(selectWarmupFrames(frames, serverDate().getTime()))
-        for (const frame of frames) sink.enqueue(frame)
+        const startMs = serverDate().getTime()
+        prefillOnce(selectWarmupFrames(frames, startMs))
+        // 読み込んだ波形すべての供給は地震の数だけフレームが増えるので、始まりより前は積まない。
+        // 収録済みの地震の供給は 1 地震ぶんなので今までどおり全部積む
+        const from = archiveId === ALL_IMPORTED_KYOSHIN_ID ? firstFrameToEnqueue(frames, startMs) : 0
+        for (let i = from; i < frames.length; i++) sink.enqueue(frames[i])
       }).catch((err) => {
         // 読み込み（loadLocalKyoshinArchive）は失敗を戻り値へ収めるので、ここが受けるのは上の `then` の中の
         // 処理（`sink.setStalled`・`prefillOnce`・`sink.enqueue` など）が投げた例外。記録して、助走の待ちを空で解く。

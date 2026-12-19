@@ -43,6 +43,9 @@ import {
   seismoStatusLine, seismoUnreadableLine, SEISMO_STATUS_TONE_CLASS, type SeismoUiStatus,
 } from './seismoStatusLine'
 import { useKyoshinImport, type KyoshinImportFileError } from '../../hooks/useKyoshinImport'
+import type { KyoshinReplayStatusLine } from './kyoshinReplayStatusLine'
+import type { ImportedEventSummary } from '../../utils/kyoshinImportDb'
+import { formatJstHms, formatJstYmdHm, jstTimestampToMs } from '../../utils/jstClock'
 import { buildSettingsFile, keysFileNotice, parseSettingsFile, settingsFileHasKeys, settingsFileName } from '../../utils/settingsIo'
 import { isValidHomeLocation, parseCoordinateNumber, splitPastedLatLng } from '../../utils/homeLocationInput'
 import { SHARE_CARD_FORMATS } from '../../utils/shareCard'
@@ -184,6 +187,8 @@ interface Props {
   historicalArchives?: HistoricalArchiveIndex
   /** 上記一覧の読み込みが完了していないか。読み込み中に「確定」を押すとローカルアーカイブが判定から漏れるため、完了まで「確定」を無効化する。 */
   historicalArchivesLoading?: boolean
+  /** 再生の揺れの状態の 1 行（設定「再生の揺れを読み込んだ波形だけで出す」を入れて再生している間だけ。それ以外は null） */
+  kyoshinStatusLine: KyoshinReplayStatusLine | null
   /**
    * 自作地震計の押し出しのうち、読めなかったものの累計（`useSeismoStation` の `unreadableCount`）。
    * 0 でなければ自作地震計の節に赤い行で出す（2026-10-22 選択「設定タブに出す (Recommended)」）。
@@ -450,22 +455,35 @@ function DiagnosticLogRow() {
  */
 function kyoshinImportErrorText(e: KyoshinImportFileError, words: Messages['settings']['knet'], errorWords: Messages['errorText']): string {
   switch (e.kind) {
-    case 'noArchive': return words.noArchive(e.originTime.toLocaleString('ja-JP'))
     case 'saveFailed': return words.saveFailed
     case 'other': return e.error instanceof Error ? screenErrorMessage(e.error, errorWords) : e.message
   }
 }
 
+/** 「読み込んだ波形」1 件の行の文（発生時刻・観測点数・記録の期間・外した観測点）。時刻は日本時間 */
+function unboundImportText(e: ImportedEventSummary, words: Messages['settings']['knet']): string {
+  const originMs = jstTimestampToMs(e.originTimeJst)
+  const origin = originMs == null ? e.originTimeJst : formatJstYmdHm(originMs)
+  const from = e.startMs == null ? '' : formatJstHms(e.startMs)
+  const to = e.endMs == null ? '' : formatJstHms(e.endMs)
+  return words.unbound(origin, e.stationCount, from, to, e.excludedStations)
+}
+
 /**
- * NIEDから手動でダウンロードしたK-NET/KiK-net ZIPを取り込む。対応するアーカイブは
- * ZIPヘッダーのOrigin Timeから自動検出するため、ファイルを選ぶだけでよい（useKyoshinImport参照）。
+ * NIEDから手動でダウンロードしたK-NET/KiK-net ZIPを取り込む。収録済みの地震に当たるものはその地震へ、
+ * 当たらないものは「読み込んだ波形」として保存する（ZIPヘッダーのOrigin Timeで判定。useKyoshinImport参照）。
+ * 地震の一覧を読み終えるまでは選べない（読み終える前に選ぶと、収録済みの地震のZIPまで「読み込んだ波形」に入る）。
+ * 一覧を読めずに空で終わったときは選べるままにする（「読み込んだ波形」として保存され、切り替えを入れた再生では使える）。
  */
-function KyoshinImportRow({ historicalArchives }: { historicalArchives: HistoricalArchiveIndex }) {
+function KyoshinImportRow({ historicalArchives, archivesLoading }: { historicalArchives: HistoricalArchiveIndex; archivesLoading: boolean }) {
   const w = useMessages().settings
   const errorWords = useMessages().errorText
-  const { summaries, importing, deletingArchiveId, errors, exclusions, deleteFailed, storageError, importFiles, deleteArchive } = useKyoshinImport(historicalArchives)
+  const {
+    summaries, unbound, importing, deletingArchiveId, deletingImportId, errors, exclusions, deleteFailed, storageError,
+    importFiles, deleteArchive, deleteUnbound,
+  } = useKyoshinImport(historicalArchives)
   const inputRef = useRef<HTMLInputElement>(null)
-  const busy = importing || deletingArchiveId !== null
+  const busy = importing || deletingArchiveId !== null || deletingImportId !== null || archivesLoading
 
   const handleFiles = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
@@ -504,6 +522,22 @@ function KyoshinImportRow({ historicalArchives }: { historicalArchives: Historic
                 className={ACTION_BUTTON_CLASS}
               >
                 {deletingArchiveId === s.archiveId ? w.common.deleting : w.common.delete}
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {unbound.length > 0 && (
+        <div className="flex flex-col gap-1.5 items-end">
+          {unbound.map((e) => (
+            <div key={e.importId} className="flex items-center gap-2">
+              <span className="text-xs text-secondary text-right">{unboundImportText(e, w.knet)}</span>
+              <button
+                onClick={() => { void deleteUnbound(e.importId) }}
+                disabled={busy}
+                className={ACTION_BUTTON_CLASS}
+              >
+                {deletingImportId === e.importId ? w.common.deleting : w.common.delete}
               </button>
             </div>
           ))}
@@ -1398,7 +1432,7 @@ function SignedKeyRowBody(
   )
 }
 
-export const SettingsTab = memo(function SettingsTab({ settings, onUpdate, arrivalTokenStatus, forecastKeyStatus, forecastKeyRelayRejected, relayForecastLive, onReplaceSettings, onTest, kyoshinTimeOffset, kyoshinInputDateTime, onSetKyoshinInputDateTime, dmdataConnectionStatus, relayUpstream, keyForecastStatus, dmdataClassifications, replayIsFetching, replayError, onStartReplay, onStopReplay, historicalArchives, historicalArchivesLoading, seismoUnreadableCount }: Props) {
+export const SettingsTab = memo(function SettingsTab({ settings, onUpdate, arrivalTokenStatus, forecastKeyStatus, forecastKeyRelayRejected, relayForecastLive, onReplaceSettings, onTest, kyoshinTimeOffset, kyoshinInputDateTime, onSetKyoshinInputDateTime, dmdataConnectionStatus, relayUpstream, keyForecastStatus, dmdataClassifications, replayIsFetching, replayError, onStartReplay, onStopReplay, historicalArchives, historicalArchivesLoading, kyoshinStatusLine, seismoUnreadableCount }: Props) {
   const m = useMessages()
   const w = m.settings
   const fw = m.formats
@@ -2901,14 +2935,28 @@ export const SettingsTab = memo(function SettingsTab({ settings, onUpdate, arriv
         )}
         {replayStartLabel != null && (
           <Row label={w.replay.playing.label}>
-            <div className="flex gap-2 items-center">
-              <span className="text-xs text-green-400">{w.replay.since(replayStartLabel)}</span>
-              <button
-                onClick={onStopReplay}
-                className={ACTION_BUTTON_CLASS}
-              >
-                {w.replay.reset}
-              </button>
+            <div className="flex flex-col gap-1 items-end">
+              <div className="flex gap-2 items-center">
+                <span className="text-xs text-green-400">{w.replay.since(replayStartLabel)}</span>
+                <button
+                  onClick={onStopReplay}
+                  className={ACTION_BUTTON_CLASS}
+                >
+                  {w.replay.reset}
+                </button>
+              </div>
+              {kyoshinStatusLine != null && kyoshinStatusLine.kind !== 'loading' && (
+                <span className={`text-xs text-right ${kyoshinStatusLine.kind === 'failed' ? 'text-red-400' : 'text-secondary'}`}>
+                  {kyoshinStatusLine.kind === 'found'
+                    ? w.replay.kyoshinStatus.found(
+                        kyoshinStatusLine.stationCount,
+                        formatJstHms(kyoshinStatusLine.startMs),
+                        formatJstHms(kyoshinStatusLine.endMs),
+                        kyoshinStatusLine.inRange,
+                      )
+                    : w.replay.kyoshinStatus[kyoshinStatusLine.kind]}
+                </span>
+              )}
             </div>
           </Row>
         )}
@@ -2920,7 +2968,11 @@ export const SettingsTab = memo(function SettingsTab({ settings, onUpdate, arriv
           description={w.knet.row.description}
           hint={w.knet.row.hint}
         >
-          <KyoshinImportRow historicalArchives={historicalArchives ?? EMPTY_HISTORICAL_ARCHIVES} />
+          <KyoshinImportRow historicalArchives={historicalArchives ?? EMPTY_HISTORICAL_ARCHIVES} archivesLoading={historicalArchivesLoading ?? false} />
+        </Row>
+        {/* 文面は 2026-12-19 ユーザー選択「この文面で進める (Recommended)」 */}
+        <Row label={w.knet.importedOnly.label} description={w.knet.importedOnly.description}>
+          <Toggle checked={settings.replayImportedKyoshinOnly} onChange={v => onUpdate('replayImportedKyoshinOnly', v)} />
         </Row>
       </Section>
 

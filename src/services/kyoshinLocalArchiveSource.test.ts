@@ -62,7 +62,7 @@ describe('createLocalKyoshinArchiveSource', () => {
 
   it('正: 有効なアーカイブが取得できれば、全フレームをenqueueし観測点を解決できる', async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(200, validArchive))
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const enqueue = vi.fn()
     const setStalled = vi.fn()
     source.start({ enqueue, setStalled, prefill: vi.fn(), backfill: vi.fn() })
@@ -81,7 +81,7 @@ describe('createLocalKyoshinArchiveSource', () => {
 
   it('対照: ファイルが404（未生成）なら何もenqueueせず、警告も更新停止表示も出さない', async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(404, {}))
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const enqueue = vi.fn()
     const setStalled = vi.fn()
     source.start({ enqueue, setStalled, prefill: vi.fn(), backfill: vi.fn() })
@@ -98,7 +98,7 @@ describe('createLocalKyoshinArchiveSource', () => {
     // index.html（200・text/html）を返す。これをJSONとして解析しようとすると
     // 「JSON解析に失敗しました」という誤った警告が、他のアーカイブを再生するたびに毎回出ていた。
     vi.mocked(fetch).mockResolvedValue(htmlFallbackResponse())
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const enqueue = vi.fn()
     const setStalled = vi.fn()
     source.start({ enqueue, setStalled, prefill: vi.fn(), backfill: vi.fn() })
@@ -114,7 +114,7 @@ describe('createLocalKyoshinArchiveSource', () => {
     // ファイルは（開発サーバーのフォールバックと違って）実際に存在し中身も返ってきているため、
     // 「未生成」と同じ静かな扱いにすると、生成時の不具合が利用者に一切見えなくなる。
     vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { id: '2018-iburi' /* sites等が無い */ }))
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const enqueue = vi.fn()
     const setStalled = vi.fn()
     source.start({ enqueue, setStalled, prefill: vi.fn(), backfill: vi.fn() })
@@ -126,7 +126,7 @@ describe('createLocalKyoshinArchiveSource', () => {
 
   it('安全弁: framesが0件のアーカイブは構造不正として扱う', async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(200, { ...validArchive, frames: [] }))
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const setStalled = vi.fn()
     source.start({ enqueue: vi.fn(), setStalled, prefill: vi.fn(), backfill: vi.fn() })
 
@@ -138,7 +138,7 @@ describe('createLocalKyoshinArchiveSource', () => {
     // silent-failure-hunterの指摘: 404（未生成）と5xx（本来取得できるはずが取れていない）を
     // 同じ静かな扱いにすると、一時的なサーバー障害が「地震活動なし」と見分けが付かなくなる。
     vi.mocked(fetch).mockResolvedValue(jsonResponse(503, {}))
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const setStalled = vi.fn()
     source.start({ enqueue: vi.fn(), setStalled, prefill: vi.fn(), backfill: vi.fn() })
 
@@ -148,7 +148,7 @@ describe('createLocalKyoshinArchiveSource', () => {
 
   it('回帰: ネットワーク層の失敗は警告を出し、更新停止として可視化する', async () => {
     vi.mocked(fetch).mockRejectedValue(new TypeError('Failed to fetch'))
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const setStalled = vi.fn()
     source.start({ enqueue: vi.fn(), setStalled, prefill: vi.fn(), backfill: vi.fn() })
 
@@ -159,7 +159,7 @@ describe('createLocalKyoshinArchiveSource', () => {
   it('回帰: 一過性の失敗（5xx・ネットワーク層）はキャッシュされず、次のstart()で再試行する', async () => {
     // 恒久的な404と違い、5xxやネットワーク層の失敗はセッション終了まで固定してよい理由が無い。
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(503, {}))
-    const source1 = createLocalKyoshinArchiveSource('2018-iburi')
+    const source1 = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const setStalled1 = vi.fn()
     source1.start({ enqueue: vi.fn(), setStalled: setStalled1, prefill: vi.fn(), backfill: vi.fn() })
     // fetch呼び出し自体は同期的にカウントされるため、それだけを待つと「取得失敗の判定・キャッシュの
@@ -168,7 +168,7 @@ describe('createLocalKyoshinArchiveSource', () => {
     await vi.waitFor(() => expect(setStalled1).toHaveBeenCalledWith(true))
 
     vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, validArchive))
-    const source2 = createLocalKyoshinArchiveSource('2018-iburi')
+    const source2 = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const enqueue2 = vi.fn()
     source2.start({ enqueue: enqueue2, setStalled: vi.fn(), prefill: vi.fn(), backfill: vi.fn() })
     await vi.waitFor(() => expect(enqueue2).toHaveBeenCalledTimes(2))
@@ -178,7 +178,7 @@ describe('createLocalKyoshinArchiveSource', () => {
   it('stop()後に取得が解決しても、enqueueもsetStalledも呼ばれない', async () => {
     let resolveFetch: (res: Response) => void = () => {}
     vi.mocked(fetch).mockReturnValue(new Promise((r) => { resolveFetch = r }))
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const enqueue = vi.fn()
     const setStalled = vi.fn()
     source.start({ enqueue, setStalled, prefill: vi.fn(), backfill: vi.fn() })
@@ -192,11 +192,11 @@ describe('createLocalKyoshinArchiveSource', () => {
 
   it('同一idの2回目のstart呼び出しはfetchをキャッシュから再利用する', async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse(200, validArchive))
-    const source1 = createLocalKyoshinArchiveSource('2018-iburi')
+    const source1 = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     source1.start({ enqueue: vi.fn(), setStalled: vi.fn(), prefill: vi.fn(), backfill: vi.fn() })
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1))
 
-    const source2 = createLocalKyoshinArchiveSource('2018-iburi')
+    const source2 = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const enqueue2 = vi.fn()
     source2.start({ enqueue: enqueue2, setStalled: vi.fn(), prefill: vi.fn(), backfill: vi.fn() })
     await vi.waitFor(() => expect(enqueue2).toHaveBeenCalledTimes(2))
@@ -216,7 +216,7 @@ describe('IndexedDBとの優先順位', () => {
 
   it('正: IndexedDBにインポート済みデータがあれば、静的ファイルへは問い合わせず優先して使う', async () => {
     vi.mocked(getMergedKyoshinArchive).mockResolvedValue(validArchive)
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const enqueue = vi.fn()
     const setStalled = vi.fn()
     source.start({ enqueue, setStalled, prefill: vi.fn(), backfill: vi.fn() })
@@ -229,7 +229,7 @@ describe('IndexedDBとの優先順位', () => {
   it('対照: IndexedDBにインポート済みデータが無ければ（null）、従来通り静的ファイルへフォールバックする', async () => {
     vi.mocked(getMergedKyoshinArchive).mockResolvedValue(null)
     vi.mocked(fetch).mockResolvedValue(jsonResponse(200, validArchive))
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const enqueue = vi.fn()
     source.start({ enqueue, setStalled: vi.fn(), prefill: vi.fn(), backfill: vi.fn() })
 
@@ -241,7 +241,7 @@ describe('IndexedDBとの優先順位', () => {
     // インポート済みデータが「有る可能性」を握りつぶして未生成扱いにすると、IndexedDBの障害と
     // 地震活動なしを利用者が見分けられなくなる。
     vi.mocked(getMergedKyoshinArchive).mockRejectedValue(new Error('IndexedDB error'))
-    const source = createLocalKyoshinArchiveSource('2018-iburi')
+    const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const setStalled = vi.fn()
     source.start({ enqueue: vi.fn(), setStalled, prefill: vi.fn(), backfill: vi.fn() })
 

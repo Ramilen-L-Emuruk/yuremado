@@ -1939,7 +1939,7 @@ export const en: Messages = {
       },
     },
     replay: {
-      note: 'Replays earthquake information, tsunamis and Earthquake Early Warnings from the specified date and time (from 2020年11月18日; Earthquake Early Warnings only from 2022年7月20日). Real-time intensity can be replayed only for the recent period and the earthquakes below.',
+      note: 'Replays earthquake information, tsunamis and Earthquake Early Warnings from the specified date and time (from 2020年11月18日; Earthquake Early Warnings only from 2022年7月20日). Real-time intensity can be replayed only for the recent period, the earthquakes below and the range of loaded waveforms.',
       archives: {
         label: 'Recorded earthquakes',
         description: 'Replaying from here reproduces earthquake information and tsunamis, but real-time intensity is not included. If you need it, load it from "Import K-NET data" below.',
@@ -1964,6 +1964,12 @@ export const en: Messages = {
       },
       since: (at: string) => `from ${at}`,
       reset: 'Reset',
+      kyoshinStatus: {
+        found: (n: number, from: string, to: string, inRange: boolean) =>
+          `Shaking: loaded waveforms (${n} stations) · recorded ${from}–${to} · ${inRange ? 'now within the record' : 'now outside the record (left blank)'}`,
+        none: 'Shaking: no waveforms loaded',
+        failed: 'Shaking: could not read the loaded waveforms',
+      },
     },
     knet: {
       importing: 'Importing…',
@@ -1974,9 +1980,14 @@ export const en: Messages = {
       row: {
         label: 'Load seismic waveform data',
         description: 'Choose K-NET/KiK-net waveform files (ZIP) downloaded from the NIED website to replay that earthquake\'s shaking in the "Real-time" tab. If you choose several files at once, they are loaded together as one earthquake. The data is stored only on this device and is not sent anywhere.',
-        hint: 'Only earthquakes in the list above can be loaded',
+        hint: 'Waveforms of earthquakes not in the list can also be loaded. To use them for shaking in playback, turn on the switch below',
       },
-      noArchive: (at: string) => `No data found for this earthquake (${at})`,
+      unbound: (origin: string, n: number, from: string, to: string, excluded: number | null) =>
+        `Earthquake at ${origin}: ${n} stations · ${from}–${to}${excluded ? ` (${excluded} stations excluded)` : ''}`,
+      importedOnly: {
+        label: 'Show playback shaking from loaded waveforms only',
+        description: 'When on, real-time intensity during playback comes only from the loaded waveforms. Times without waveforms stay blank, and no other source is used. Telegrams are received as before.',
+      },
       saveFailed: 'Could not save (storage may not be available on this device)',
       deleteFailed: 'Could not delete (storage may not be available on this device)',
     },

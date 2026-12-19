@@ -10,8 +10,11 @@ vi.mock('../utils/knet/buildEventResultFromZip', () => ({
   parseJstTimestamp: vi.fn(),
 }))
 vi.mock('../utils/kyoshinImportDb', () => ({
+  UNBOUND_IMPORT_ARCHIVE_ID: 'imported-waveforms',
   countImportedEvents: vi.fn(),
+  deleteImportedEvent: vi.fn(),
   deleteImportedEvents: vi.fn(),
+  listImportedEventSummaries: vi.fn(),
   saveImportedEvent: vi.fn(),
   onImportsChanged: vi.fn(() => () => {}),
   hasImportStorageError: vi.fn(() => false),
@@ -19,8 +22,14 @@ vi.mock('../utils/kyoshinImportDb', () => ({
 
 import { findCoveringArchiveSync } from '../services/localArchiveReplay'
 import { buildEventResultFromZip, parseJstTimestamp } from '../utils/knet/buildEventResultFromZip'
-import { countImportedEvents, deleteImportedEvents, saveImportedEvent, hasImportStorageError } from '../utils/kyoshinImportDb'
+import {
+  countImportedEvents, deleteImportedEvent, deleteImportedEvents, listImportedEventSummaries, saveImportedEvent, hasImportStorageError,
+  type ImportedEventSummary,
+} from '../utils/kyoshinImportDb'
 import { useKyoshinImport } from './useKyoshinImport'
+
+const mockListUnbound = vi.mocked(listImportedEventSummaries)
+const mockDeleteOne = vi.mocked(deleteImportedEvent)
 
 const mockFindCovering = vi.mocked(findCoveringArchiveSync)
 const mockBuildEvent = vi.mocked(buildEventResultFromZip)
@@ -51,6 +60,7 @@ afterEach(cleanup)
 beforeEach(() => {
   vi.clearAllMocks()
   mockCount.mockResolvedValue(0)
+  mockListUnbound.mockResolvedValue([])
   mockHasStorageError.mockReturnValue(false)
 })
 
@@ -67,23 +77,49 @@ describe('useKyoshinImport', () => {
     })
 
     expect(result.current.errors).toEqual([])
-    expect(mockSave).toHaveBeenCalledWith('2018-osaka', expect.objectContaining({ originTimeJst: '20180618075834' }))
+    expect(mockSave).toHaveBeenCalledWith('2018-osaka', expect.objectContaining({ originTimeJst: '20180618075834' }), 0, 'osaka.zip')
   })
 
-  it('対照: 対応するアーカイブが見つからなければ、そのファイルだけerrorsに積まれる', async () => {
-    mockBuildEvent.mockReturnValue(makeBuild('19990101000000'))
-    mockParseJst.mockReturnValue(new Date('1999-01-01T00:00:00+09:00'))
+  // 覆した: 以前は収録済みの地震に当たらない ZIP を `noArchive` で断っていた。任意の日時の再生に波形を重ねるため、
+  // 地震の一覧へは足さずに「読み込んだ波形」として保存する（2026-12-19 ユーザー選択「端末に保存する切り替え (Recommended)」）
+  it('対照: 対応するアーカイブが見つからなければ「読み込んだ波形」として保存し、外した数も渡す', async () => {
+    mockBuildEvent.mockReturnValue(makeBuild('20261218215500', 2))
+    mockParseJst.mockReturnValue(new Date('2026-12-18T21:55:00+09:00'))
     mockFindCovering.mockReturnValue(null)
+    mockSave.mockResolvedValue(true)
 
     const { result } = renderHook(() => useKyoshinImport(archives))
     await act(async () => {
-      await result.current.importFiles(fakeFileList([new File([new Uint8Array([1])], 'unknown.zip')]))
+      await result.current.importFiles(fakeFileList([new File([new Uint8Array([1])], 'hokkaido.zip')]))
     })
 
-    expect(result.current.errors).toHaveLength(1)
-    expect(result.current.errors[0].fileName).toBe('unknown.zip')
-    expect(result.current.errors[0].kind).toBe('noArchive')
-    expect(mockSave).not.toHaveBeenCalled()
+    expect(result.current.errors).toEqual([])
+    expect(mockSave).toHaveBeenCalledWith('imported-waveforms', expect.objectContaining({ originTimeJst: '20261218215500' }), 2, 'hokkaido.zip')
+  })
+
+  it('正: 「読み込んだ波形」を一覧に出し、1 件ずつ消せる', async () => {
+    const item: ImportedEventSummary = {
+      importId: 'imported-waveforms:20261218215500', archiveId: 'imported-waveforms', originTimeJst: '20261218215500',
+      stationCount: 607, excludedStations: 3, startMs: 1, endMs: 2,
+    }
+    mockListUnbound.mockResolvedValue([item])
+    mockDeleteOne.mockResolvedValue(true)
+    const { result } = renderHook(() => useKyoshinImport(archives))
+    await waitFor(() => expect(result.current.unbound).toEqual([item]))
+    await act(async () => {
+      await result.current.deleteUnbound(item.importId)
+    })
+    expect(mockDeleteOne).toHaveBeenCalledWith(item.importId)
+    expect(result.current.deleteFailed).toBe(false)
+  })
+
+  it('安全弁: 「読み込んだ波形」を消せなければ deleteFailed が立つ', async () => {
+    mockDeleteOne.mockResolvedValue(false)
+    const { result } = renderHook(() => useKyoshinImport(archives))
+    await act(async () => {
+      await result.current.deleteUnbound('imported-waveforms:20261218215500')
+    })
+    expect(result.current.deleteFailed).toBe(true)
   })
 
   it('安全弁: 複数ファイル中の1件が失敗しても、他のファイルは正常に処理される', async () => {
