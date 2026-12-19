@@ -63,17 +63,33 @@ export function nextSignalAt(nowMs: number, intervalMin: TimeSignalIntervalMin):
   return d.getTime()
 }
 
+/** 曜日の集まり。日曜を 1 の位（bit 0）、土曜を bit 6 に置いた 7 ビット（`Date.getDay()` の番号と同じ並び） */
+export type WeekdayMask = number
+
+/** すべての曜日（既定。曜日を選べるようにする前と同じく毎日効く） */
+export const ALL_WEEKDAYS: WeekdayMask = 0b1111111
+
+/** 曜日の集まりとして読めない値を、すべての曜日に直す（0 は「どの曜日も選んでいない」として残す） */
+export function ensureWeekdayMask(v: unknown): WeekdayMask {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= ALL_WEEKDAYS ? v : ALL_WEEKDAYS
+}
+
 /**
  * `atMs` が鳴らさない時間帯に入るか。始まりは含み、終わりは含まない（22:00〜7:00 なら 22:00 は鳴らさず 7:00 は鳴らす）。
  * 始まりと終わりが同じなら、時間帯は空（いつでも鳴らす）。
+ * 曜日は**始まりの曜日**で数える（2026-12-19 ユーザー選択「始まりの曜日 (Recommended)」）。22:00〜7:00 で金曜だけを選ぶと、
+ * 金曜 22:00 から土曜 7:00 までが時間帯。日をまたいだ後ろ側（0:00〜7:00）は前の日の曜日で見る
  */
-export function isInQuietHours(atMs: number, startMin: number, endMin: number): boolean {
+export function isInQuietHours(atMs: number, startMin: number, endMin: number, days: WeekdayMask): boolean {
   if (startMin === endMin) return false
   const d = new Date(atMs)
   const m = d.getHours() * 60 + d.getMinutes()
-  return startMin < endMin
-    ? m >= startMin && m < endMin
-    : m >= startMin || m < endMin
+  const today = d.getDay()
+  const on = (day: number) => (days & (1 << day)) !== 0
+  if (startMin < endMin) return m >= startMin && m < endMin && on(today)
+  if (m >= startMin) return on(today)
+  if (m < endMin) return on((today + 6) % 7)
+  return false
 }
 
 /**

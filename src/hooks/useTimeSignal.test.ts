@@ -196,6 +196,21 @@ describe('useTimeSignal', () => {
     expect(h.speak).toHaveBeenCalledTimes(1)
   })
 
+  it('対照: 鳴らさない時間帯でも、選んでいない曜日なら鳴らす（2026-11-04 は水曜）', async () => {
+    const notWed = 0b1111111 & ~(1 << 3)
+    renderHook(() => useTimeSignal(settings({
+      timeSignalQuietEnabled: true, timeSignalQuietStartMin: 15 * 60 + 30, timeSignalQuietEndMin: 16 * 60 + 5, timeSignalQuietDays: notWed,
+    }), URL, 'ja', true))
+    expect(h.schedule).toHaveBeenCalledTimes(1)
+  })
+
+  it('対照: 読み上げない時間帯でも、選んでいない曜日なら読む', async () => {
+    const notWed = 0b1111111 & ~(1 << 3)
+    renderHook(() => useTimeSignal(settings({ ttsQuietEnabled: true, ttsQuietStartMin: 16 * 60, ttsQuietEndMin: 17 * 60, ttsQuietDays: notWed }), URL, 'ja', true))
+    await advance(15_000)
+    expect(h.speak).toHaveBeenCalledTimes(1)
+  })
+
   it('支度のあとで時計が動いたら、予約を取り消して取り直す（リプレイの頭出し・較正のし直し）', async () => {
     renderHook(() => useTimeSignal(settings(), URL, 'ja', true))
     expect(h.schedule).toHaveBeenCalledTimes(1)

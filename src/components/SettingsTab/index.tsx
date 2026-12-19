@@ -1,6 +1,6 @@
 import { ensureWaveSpanSec, WAVE_SPAN_CHOICES } from '../../utils/waveSpan'
 import { formatArchiveCoverage } from '../../utils/historicalArchiveCoverage'
-import { memo, useState, useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import { memo, useState, useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { currentAppUpdater, type ManualCheckResult } from '../../services/appUpdate'
 import type { AppSettings, TtsUnreceivedDetail, TtsVoice } from '../../hooks/useSettings'
 import { DAY_NIGHT_OPACITY_MIN, DAY_NIGHT_OPACITY_MAX, devInjectedKeys } from '../../hooks/useSettings'
@@ -13,8 +13,8 @@ import { TELEGRAM_TEXT_BLOCK_KEYS, TELEGRAM_BOILERPLATE_KEYS, type TelegramTextB
 import type { ConnectionStatus } from '../../types/earthquake'
 import { forecastConnectionLabel, telegramConnectionLabel } from './connectionLabel'
 import type { RelayUpstreamStatus } from '../../services/dmdata'
-import { useMessages } from '../../i18n/I18nProvider'
-import { LOCALE_LOAD_FAILED_EN, LOCALE_LOAD_FAILED_JA, LOCALES, type Locale, type LocaleSetting, type Messages } from '../../i18n/messages'
+import { useLocale, useMessages } from '../../i18n/I18nProvider'
+import { LOCALE_LOAD_FAILED_EN, LOCALE_LOAD_FAILED_JA, LOCALES, localeTag, type Locale, type LocaleSetting, type Messages } from '../../i18n/messages'
 import { useLocaleLoadFailed, usePlaceNames, useSpeechDataLoadFailed } from '../../i18n/I18nProvider'
 import { useSpeechLocale, useSpeechVoiceMissing } from '../../hooks/useSpeechLocale'
 import { classificationLabel, type DmdataClassification } from '../../services/dmdataClassifications'
@@ -49,7 +49,7 @@ import { SHARE_CARD_FORMATS } from '../../utils/shareCard'
 import { HEATMAP_PERIODS, isHeatmapPeriod } from '../../utils/quakeHeatmap'
 import {
   TIME_SIGNAL_CLOCKS, TIME_SIGNAL_INTERVALS, TIME_SIGNAL_ORDERS, TIME_SIGNAL_PHRASES, TIME_SIGNAL_SOUNDS, TIME_SIGNAL_WHILE_SPEAKING,
-  minuteToTimeValue, timeValueToMinute,
+  minuteToTimeValue, timeValueToMinute, type WeekdayMask,
   type TimeSignalClock, type TimeSignalIntervalMin, type TimeSignalOrder, type TimeSignalPhrase, type TimeSignalSound, type TimeSignalWhileSpeaking,
 } from '../../utils/timeSignal'
 import { timeSignalUtterance } from '../../hooks/useTimeSignal'
@@ -786,29 +786,69 @@ const TIME_SIGNAL_EXAMPLE_AT = new Date(2026, 0, 1, 15, 30).getTime()
  * 毎日の時間帯を決める部品（入り切りのトグルと、入れたときに出る始まり・終わりの時刻）。時報の鳴らさない時間帯と
  * 読み上げない時間帯で同じ形を使う（2026-12-16 ユーザー選択「この置き方で作る (Recommended)」）
  */
-export function QuietHoursControl({ enabled, startMin, endMin, onEnabled, onStart, onEnd }: {
+export function QuietHoursControl({ label, enabled, startMin, endMin, days, onEnabled, onStart, onEnd, onDays }: {
+  /** 行の名前（曜日のまとまりの名前に使う） */
+  label: string
   enabled: boolean
   startMin: number
   endMin: number
+  /** 効く曜日（日曜が bit 0。→ `utils/timeSignal.ts` の `WeekdayMask`） */
+  days: WeekdayMask
   onEnabled: (v: boolean) => void
   onStart: (minuteOfDay: number) => void
   onEnd: (minuteOfDay: number) => void
+  onDays: (days: WeekdayMask) => void
 }) {
   const { settings: w } = useMessages()
   const selectClass = 'bg-panel border border-border rounded-sm px-2 py-1 text-xs text-white'
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2 text-xs text-white">
-      {enabled && (
-        <>
-          <input type="time" value={minuteToTimeValue(startMin)} className={selectClass}
-            onChange={e => { const m = timeValueToMinute(e.target.value); if (m !== null) onStart(m) }} />
-          <span>{w.timeSignal.from}</span>
-          <input type="time" value={minuteToTimeValue(endMin)} className={selectClass}
-            onChange={e => { const m = timeValueToMinute(e.target.value); if (m !== null) onEnd(m) }} />
-          <span>{w.timeSignal.until}</span>
-        </>
-      )}
-      <Toggle checked={enabled} onChange={onEnabled} />
+    <div className="flex flex-col items-end gap-1.5 text-xs text-white">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {enabled && (
+          <>
+            <input type="time" value={minuteToTimeValue(startMin)} className={selectClass}
+              onChange={e => { const m = timeValueToMinute(e.target.value); if (m !== null) onStart(m) }} />
+            <span>{w.timeSignal.from}</span>
+            <input type="time" value={minuteToTimeValue(endMin)} className={selectClass}
+              onChange={e => { const m = timeValueToMinute(e.target.value); if (m !== null) onEnd(m) }} />
+            <span>{w.timeSignal.until}</span>
+          </>
+        )}
+        <Toggle checked={enabled} onChange={onEnabled} />
+      </div>
+      {enabled && <WeekdayPicker label={label} days={days} onDays={onDays} />}
+    </div>
+  )
+}
+
+/**
+ * 曜日を選ぶボタンの並び（日曜から土曜。曜日の名前は画面の言語の暦の短い名前）。1 本につなげた形で、地震タブの絞り込みの
+ * 切り替え（`QuakeListFilterBar` の `seg`）と同じ見た目（2026-12-19 ユーザー選択「案 B つなげたボタン」「日曜始まり」）
+ */
+function WeekdayPicker({ label, days, onDays }: {
+  /** まとまりの名前（読み上げソフト向け）。行の名前をそのまま使う */
+  label: string
+  days: WeekdayMask
+  onDays: (days: WeekdayMask) => void
+}) {
+  const tag = localeTag(useLocale())
+  const names = useMemo(() => {
+    const f = new Intl.DateTimeFormat(tag, { weekday: 'short' })
+    // 2026-11-01 は日曜。そこから 7 日ぶん
+    return Array.from({ length: 7 }, (_, i) => f.format(new Date(2026, 10, 1 + i)))
+  }, [tag])
+  // スマホで押しやすいよう縦にも余白を取る。7 つを 1 本のまま並べる（折り返すと区切りの線と角丸が崩れる。
+  // 曜日の名前が一番長いポルトガル語でも 360px の画面で 1 本に収まることを確かめた）
+  const seg = (on: boolean) => `px-1.5 py-1 ${on ? 'bg-blue-500/30 text-white' : 'text-secondary hover:bg-white/10'}`
+  return (
+    <div role="group" aria-label={label} className="flex flex-nowrap overflow-hidden rounded-md border border-border divide-x divide-border">
+      {names.map((name, i) => {
+        const on = (days & (1 << i)) !== 0
+        return (
+          <button key={i} type="button" aria-pressed={on} className={seg(on)}
+            onClick={() => onDays(days ^ (1 << i))}>{name}</button>
+        )
+      })}
     </div>
   )
 }
@@ -872,10 +912,12 @@ export function TimeSignalRows({ settings, onUpdate, voicevoxSpeakers }: {
             </>
           )}
           <Row label={w.timeSignal.quiet.label} description={w.timeSignal.quiet.description}>
-            <QuietHoursControl
+            <QuietHoursControl label={w.timeSignal.quiet.label}
               enabled={settings.timeSignalQuietEnabled} startMin={settings.timeSignalQuietStartMin} endMin={settings.timeSignalQuietEndMin}
+              days={settings.timeSignalQuietDays}
               onEnabled={v => onUpdate('timeSignalQuietEnabled', v)}
-              onStart={m => onUpdate('timeSignalQuietStartMin', m)} onEnd={m => onUpdate('timeSignalQuietEndMin', m)} />
+              onStart={m => onUpdate('timeSignalQuietStartMin', m)} onEnd={m => onUpdate('timeSignalQuietEndMin', m)}
+              onDays={d => onUpdate('timeSignalQuietDays', d)} />
           </Row>
           {speech && (
             <Row label={w.timeSignal.whileSpeaking.label} description={w.timeSignal.whileSpeaking.description}>
@@ -1714,10 +1756,12 @@ export const SettingsTab = memo(function SettingsTab({ settings, onUpdate, arriv
             「読み上げない時間帯 (Recommended)」「この置き方で作る (Recommended)」）。止めている間であることは画面に出さない（同日「出さない」） */}
         {settings.ttsEnabled && (
           <Row label={w.rows.ttsQuiet.label} description={w.timeSignal.quiet.description}>
-            <QuietHoursControl
+            <QuietHoursControl label={w.rows.ttsQuiet.label}
               enabled={settings.ttsQuietEnabled} startMin={settings.ttsQuietStartMin} endMin={settings.ttsQuietEndMin}
+              days={settings.ttsQuietDays}
               onEnabled={v => onUpdate('ttsQuietEnabled', v)}
-              onStart={m => onUpdate('ttsQuietStartMin', m)} onEnd={m => onUpdate('ttsQuietEndMin', m)} />
+              onStart={m => onUpdate('ttsQuietStartMin', m)} onEnd={m => onUpdate('ttsQuietEndMin', m)}
+              onDays={d => onUpdate('ttsQuietDays', d)} />
           </Row>
         )}
         {/* 時報も鳴らすので数える（時報の「通知音と同じ」はこの音量を指す。切ると行ごと消えて辿れない） */}

@@ -12,7 +12,7 @@ vi.mock('../utils/clock', () => ({
 
 const { useSpeechQuietHours } = await import('./useSpeechQuietHours')
 
-const night = { ttsQuietEnabled: true, ttsQuietStartMin: 22 * 60, ttsQuietEndMin: 7 * 60 }
+const night = { ttsQuietEnabled: true, ttsQuietStartMin: 22 * 60, ttsQuietEndMin: 7 * 60, ttsQuietDays: 0b1111111 }
 
 async function advance(ms: number) {
   await act(async () => { await vi.advanceTimersByTimeAsync(ms) })

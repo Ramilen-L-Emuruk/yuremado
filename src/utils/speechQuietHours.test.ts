@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { isSpeechQuietAt, nextSpeechQuietBoundary, speechActiveAt } from './speechQuietHours'
+import { ALL_WEEKDAYS } from './timeSignal'
 
 const at = (h: number, m: number, day = 16) => new Date(2026, 11, day, h, m, 0, 0).getTime()
-const night = { ttsQuietEnabled: true, ttsQuietStartMin: 22 * 60, ttsQuietEndMin: 7 * 60 }
+const night = { ttsQuietEnabled: true, ttsQuietStartMin: 22 * 60, ttsQuietEndMin: 7 * 60, ttsQuietDays: ALL_WEEKDAYS }
 
 describe('isSpeechQuietAt', () => {
   it('正: 日をまたぐ時間帯の中は止める（始まりを含む）', () => {
@@ -35,6 +36,10 @@ describe('nextSpeechQuietBoundary', () => {
   })
   it('境ちょうどの時刻からは、その次の境を返す', () => {
     expect(nextSpeechQuietBoundary(at(22, 0), night)).toBe(at(7, 0, 17))
+  })
+  it('曜日を 1 つも選んでいなければ境は無く、時間帯にも入らない', () => {
+    expect(nextSpeechQuietBoundary(at(12, 0), { ...night, ttsQuietDays: 0 })).toBeNull()
+    expect(isSpeechQuietAt(at(23, 0), { ...night, ttsQuietDays: 0 })).toBe(false)
   })
   it('切っている・空の時間帯なら境は無い', () => {
     expect(nextSpeechQuietBoundary(at(12, 0), { ...night, ttsQuietEnabled: false })).toBeNull()

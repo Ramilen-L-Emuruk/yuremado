@@ -17,7 +17,7 @@ import { DEFAULT_WAVE_SPAN_SEC, ensureWaveSpanSec, type WaveSpanSec } from '../u
 import { SHARE_CARD_FORMATS, type ShareCardFormatId } from '../utils/shareCard'
 import { DEFAULT_HEATMAP_PERIOD, isHeatmapPeriod, type HeatmapPeriod } from '../utils/quakeHeatmap'
 import {
-  MINUTES_PER_DAY,
+  ALL_WEEKDAYS, MINUTES_PER_DAY, ensureWeekdayMask, type WeekdayMask,
   TIME_SIGNAL_CLOCKS, TIME_SIGNAL_INTERVALS, TIME_SIGNAL_ORDERS, TIME_SIGNAL_PHRASES, TIME_SIGNAL_SOUNDS, TIME_SIGNAL_WHILE_SPEAKING,
   type TimeSignalClock, type TimeSignalIntervalMin, type TimeSignalOrder, type TimeSignalPhrase, type TimeSignalSound, type TimeSignalWhileSpeaking,
 } from '../utils/timeSignal'
@@ -183,6 +183,8 @@ export interface AppSettings extends QuakeListSettings {
   ttsQuietEnabled: boolean
   ttsQuietStartMin: number
   ttsQuietEndMin: number
+  /** 読み上げない時間帯が効く曜日（日曜が bit 0。始まりの曜日で数える。既定はすべて。2026-12-19 ユーザー選択「全部の曜日 (Recommended)」） */
+  ttsQuietDays: WeekdayMask
   voicevoxUrl: string             // VOICEVOX の HTTP API ベース URL
   voicevoxSpeakerId: number        // VOICEVOX 話者 ID
   ttsIntensityLevels: number       // 読み上げる震度階数（最大震度に加えて何階級下まで。0 = 最大震度のみ）
@@ -246,6 +248,8 @@ export interface AppSettings extends QuakeListSettings {
   timeSignalQuietEnabled: boolean
   timeSignalQuietStartMin: number
   timeSignalQuietEndMin: number
+  /** 鳴らさない時間帯が効く曜日（日曜が bit 0。始まりの曜日で数える。既定はすべて。2026-12-19 ユーザー選択「一緒に付ける」） */
+  timeSignalQuietDays: WeekdayMask
   timeSignalWhileSpeaking: TimeSignalWhileSpeaking
   /** 時報だけの音量（0〜1）。null なら通知音と共通の `soundVolume` */
   timeSignalVolume: number | null
@@ -429,6 +433,7 @@ export const DEFAULTS: AppSettings = {
   ttsQuietEnabled: false,
   ttsQuietStartMin: 22 * 60,
   ttsQuietEndMin: 7 * 60,
+  ttsQuietDays: ALL_WEEKDAYS,
   voicevoxUrl: 'http://localhost:50021',
   voicevoxSpeakerId: 0,
   ttsIntensityLevels: 2,
@@ -474,6 +479,7 @@ export const DEFAULTS: AppSettings = {
   timeSignalQuietEnabled: false,
   timeSignalQuietStartMin: 22 * 60,
   timeSignalQuietEndMin: 7 * 60,
+  timeSignalQuietDays: ALL_WEEKDAYS,
   timeSignalWhileSpeaking: 'soundOnly',
   timeSignalVolume: null,
   timeSignalSpeakerId: null,
@@ -747,6 +753,7 @@ export function sanitize(partial: Partial<AppSettings>): AppSettings {
     ttsQuietEnabled: ensureBool(partial.ttsQuietEnabled, DEFAULTS.ttsQuietEnabled),
     ttsQuietStartMin: ensureMinuteOfDay(partial.ttsQuietStartMin, DEFAULTS.ttsQuietStartMin),
     ttsQuietEndMin: ensureMinuteOfDay(partial.ttsQuietEndMin, DEFAULTS.ttsQuietEndMin),
+    ttsQuietDays: ensureWeekdayMask(partial.ttsQuietDays),
     voicevoxUrl: ensureString(partial.voicevoxUrl, DEFAULTS.voicevoxUrl),
     voicevoxSpeakerId: clampNumber(partial.voicevoxSpeakerId, 0, 100000, DEFAULTS.voicevoxSpeakerId),
     ttsIntensityLevels: clampNumber(partial.ttsIntensityLevels, 0, 10, DEFAULTS.ttsIntensityLevels),
@@ -778,6 +785,7 @@ export function sanitize(partial: Partial<AppSettings>): AppSettings {
     timeSignalQuietEnabled: ensureBool(partial.timeSignalQuietEnabled, DEFAULTS.timeSignalQuietEnabled),
     timeSignalQuietStartMin: ensureMinuteOfDay(partial.timeSignalQuietStartMin, DEFAULTS.timeSignalQuietStartMin),
     timeSignalQuietEndMin: ensureMinuteOfDay(partial.timeSignalQuietEndMin, DEFAULTS.timeSignalQuietEndMin),
+    timeSignalQuietDays: ensureWeekdayMask(partial.timeSignalQuietDays),
     timeSignalWhileSpeaking: ensureOneOf(partial.timeSignalWhileSpeaking, TIME_SIGNAL_WHILE_SPEAKING, DEFAULTS.timeSignalWhileSpeaking),
     timeSignalVolume: clampNumberOrNull(partial.timeSignalVolume, 0, 1),
     timeSignalSpeakerId: clampNumberOrNull(partial.timeSignalSpeakerId, 0, 100000),
