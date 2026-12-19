@@ -12,6 +12,11 @@ export interface StationSeries {
   longitude: number
   /** 絶対時刻(UNIX epoch秒、整数)と計測震度のペア。 */
   points: { epochSec: number; intensity: number | null }[]
+  /**
+   * 海底の観測網（S-net・DONET・N-net）の観測点なら、その網の名前。陸の観測点（K-NET・KiK-net）には無い。
+   * 海底の点は地図に出すだけで、揺れ検知には渡さない（2026-12-19 ユーザー選択「地図に出すだけ (Recommended)」）
+   */
+  seafloorNetwork?: string
 }
 
 export interface EventResult {
@@ -25,19 +30,21 @@ export interface EventResult {
  * 複数イベントの観測点を`stationCode`で名寄せし、1つの観測点座標配列へ統合する。
  * 同じ観測点が複数のイベントに登場しても1エントリにまとめる（初出の座標を採用）。
  */
-export function buildGlobalStationRegistry(events: EventResult[]): { stationOrder: string[]; siteCoords: [number, number][] } {
+export function buildGlobalStationRegistry(events: EventResult[]): { stationOrder: string[]; siteCoords: [number, number][]; seafloor: boolean[] } {
   const stationOrder: string[] = []
   const seen = new Set<string>()
   const siteCoords: [number, number][] = []
+  const seafloor: boolean[] = []
   for (const ev of events) {
     for (const s of ev.stationSeries) {
       if (seen.has(s.stationCode)) continue
       seen.add(s.stationCode)
       stationOrder.push(s.stationCode)
       siteCoords.push([s.latitude, s.longitude])
+      seafloor.push(s.seafloorNetwork != null)
     }
   }
-  return { stationOrder, siteCoords }
+  return { stationOrder, siteCoords, seafloor }
 }
 
 /**
@@ -87,15 +94,27 @@ export function buildEventFrames(
 export function mergeEvents(
   events: EventResult[],
   stepSec: number,
-): { stationOrder: string[]; siteCoords: [number, number][]; frames: LocalKyoshinFrame[] } {
-  const { stationOrder, siteCoords } = buildGlobalStationRegistry(events)
+): { stationOrder: string[]; siteCoords: [number, number][]; seafloor: boolean[]; frames: LocalKyoshinFrame[] } {
+  const { stationOrder, siteCoords, seafloor } = buildGlobalStationRegistry(events)
   const stationIndexOf = new Map(stationOrder.map((code, i) => [code, i]))
 
-  const frames: LocalKyoshinFrame[] = []
+  // 記録の時刻が重なるイベント（本震の数分後の余震など）は、同じ秒のフレームを 1 枚に合わせる。
+  // 別々に並べると、再生のキューは同じ時刻のうち最後の 1 枚だけを出すので、前のイベントの観測点が欠測に見える。
+  // 同じ観測点に両方の値があれば大きい方を採る（その秒にその観測点で観測された揺れのうち強い方）。
+  const byTime = new Map<string, LocalKyoshinFrame>()
   for (const ev of events) {
-    frames.push(...buildEventFrames(ev, stationIndexOf, stationOrder.length, stepSec))
+    for (const frame of buildEventFrames(ev, stationIndexOf, stationOrder.length, stepSec)) {
+      const existing = byTime.get(frame.time)
+      if (!existing) {
+        byTime.set(frame.time, frame)
+        continue
+      }
+      for (let i = 0; i < frame.indices.length; i++) {
+        if (frame.indices[i] > existing.indices[i]) existing.indices[i] = frame.indices[i]
+      }
+    }
   }
-  frames.sort((a, b) => a.time.localeCompare(b.time))
+  const frames = [...byTime.values()].sort((a, b) => a.time.localeCompare(b.time))
 
-  return { stationOrder, siteCoords, frames }
+  return { stationOrder, siteCoords, seafloor, frames }
 }

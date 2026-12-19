@@ -8,24 +8,133 @@
  *   - 保存単位はマージ前の生の`EventResult`（1地震ぶん）。`mergeEvents`（`kyoshinEventMerge.ts`）は
  *     安価な純関数なので、複数イベントの統合は読み出すたびにやり直す設計にし、保存側は
  *     イベントの追加・削除だけを扱う単純な形にする。
+ *   - 一覧に出す要約（観測点数・記録の期間・外した数）は別の入れ物（`summaries`）に持つ。一覧のたびに
+ *     波形をまるごと読み出さないため（設定の窓の中身は起動の後の手空きに置かれ、そのときにも一覧を読む）。
  */
 import { mergeEvents, type EventResult } from './knet/kyoshinEventMerge'
+import { KNET_PRETRIGGER_SEC } from './knet/knetAscii'
 import type { LocalKyoshinArchive } from '../types/localKyoshinArchive'
 import { log } from './logger'
 
 const DB_NAME = 'kyoshin-imports'
-const DB_VERSION = 1
+/**
+ * 版 2 で要約の入れ物（`summaries`）を足した。版 3 で、記録の先頭を `Record Time` の 15 秒前に直す前に保存した波形の
+ * 時刻を 15 秒早めた（`recordStartCorrected` の無い記録だけ。→ `knet/knetAscii.ts` の `KNET_PRETRIGGER_SEC`）。
+ * どちらも開いたときに、版を上げる同じトランザクションの中で直す
+ */
+const DB_VERSION = 3
 const STORE = 'events'
+const SUMMARY_STORE = 'summaries'
 const INDEX_BY_ARCHIVE = 'by_archiveId'
 
+/**
+ * 収録済みの地震（`public/data/historical-archives/index.json`）のどれにも当たらない波形を保存するときの `archiveId`。
+ * **地震の一覧へは足さない** —— 足すと電文の取得まで同梱の控えへ切り替わる（`App.tsx` の `fetchReplayEvents`）。
+ * 波形は電文と別に索引し、再生で使うかは設定の `replayImportedKyoshinOnly` で選ぶ。
+ * 目録の id は `YYYY-名前` の形なので、この値とは重ならない。
+ */
+export const UNBOUND_IMPORT_ARCHIVE_ID = 'imported-waveforms'
+
 interface StoredKyoshinEvent {
-  /** `${archiveId}:${originTimeJst}`。同じZIPの再インポートは上書きになる（冪等）。 */
+  /**
+   * `${archiveId}:${originTimeJst}`。同じ地震の ZIP は 1 件にまとめる（K-NET と KiK-net の ZIP を別々に
+   * 読み込んでも、観測点を足し合わせる。同じ ZIP の読み込み直しは同じ観測点を置き換えるだけ＝冪等）。
+   */
   importId: string
   archiveId: string
   originTimeJst: string
   /** 設定の窓での表示用（インポート日時順の並び替え等には使わない）。 */
   importedAtMs: number
+  /**
+   * ファイル名ごとの、読めない・震度を計算できないので外した観測点の数。同じ名前のファイルを読み込み直すと置き換わる。
+   * この欄を足す前に保存したものには無い（0 と読まず「不明」として扱う）
+   */
+  excludedByFile?: Record<string, number>
+  /**
+   * 記録の先頭を `Record Time` の 15 秒前として計算した時刻か。直す前の版で保存した記録には無く、版 3 へ上げるときに
+   * 15 秒早めてから `true` にする。二重に早めないための印
+   */
+  recordStartCorrected?: true
   event: EventResult
+}
+
+/** 直す前の版で保存した記録の時刻を、記録の先頭の 15 秒ぶん早める（印の無いものだけ）。 */
+function correctRecordStart(r: StoredKyoshinEvent): StoredKyoshinEvent {
+  if (r.recordStartCorrected) return r
+  return {
+    ...r,
+    recordStartCorrected: true,
+    event: {
+      ...r.event,
+      stationSeries: r.event.stationSeries.map((s) => ({
+        ...s,
+        points: s.points.map((p) => ({ ...p, epochSec: p.epochSec - KNET_PRETRIGGER_SEC })),
+      })),
+    },
+  }
+}
+
+/** 読み込んだ波形 1 件の中身の要約（設定の窓の一覧と、録画の道具が読む状態に出す）。 */
+export interface ImportedEventSummary {
+  importId: string
+  archiveId: string
+  /** 発生時刻（日本時間、`YYYYMMDDHHMMSS`） */
+  originTimeJst: string
+  /** 観測点の数（外した点は含まない） */
+  stationCount: number
+  /** 外した観測点の数。保存した時点で数えていなければ null */
+  excludedStations: number | null
+  /** 記録の最初と最後の点の時刻（epoch ms）。点が 1 つも無ければ null */
+  startMs: number | null
+  endMs: number | null
+  /**
+   * 海底観測網（WIN32）の観測点を含むとき、その網の名前（現れた順）。陸だけなら空。
+   * 網の名前を数え始める前に保存した要約には無い（陸の記録として扱う）
+   */
+  seafloorNetworks?: readonly string[]
+}
+
+function summarize(r: StoredKyoshinEvent): ImportedEventSummary {
+  let min = Infinity
+  let max = -Infinity
+  const networks = new Set<string>()
+  for (const s of r.event.stationSeries) {
+    if (s.seafloorNetwork != null) networks.add(s.seafloorNetwork)
+    for (const p of s.points) {
+      if (p.epochSec < min) min = p.epochSec
+      if (p.epochSec > max) max = p.epochSec
+    }
+  }
+  const excluded = r.excludedByFile == null ? null : Object.values(r.excludedByFile).reduce((a, b) => a + b, 0)
+  return {
+    importId: r.importId,
+    archiveId: r.archiveId,
+    originTimeJst: r.originTimeJst,
+    stationCount: r.event.stationSeries.length,
+    excludedStations: excluded,
+    startMs: Number.isFinite(min) ? min * 1000 : null,
+    endMs: Number.isFinite(max) ? max * 1000 : null,
+    seafloorNetworks: [...networks],
+  }
+}
+
+/**
+ * 同じ地震の 2 つの記録を合わせる。観測点は `stationCode` で名寄せし、同じ観測点は後から来た方で置き換える。
+ * 発生時刻は同じ前提（同じ `importId` のものだけを合わせる）。
+ */
+function mergeSameEvent(prev: StoredKyoshinEvent, next: StoredKyoshinEvent): StoredKyoshinEvent {
+  const byCode = new Map(prev.event.stationSeries.map((s) => [s.stationCode, s]))
+  for (const s of next.event.stationSeries) byCode.set(s.stationCode, s)
+  const stationSeries = [...byCode.values()]
+  return {
+    ...next,
+    excludedByFile: prev.excludedByFile == null ? next.excludedByFile : { ...prev.excludedByFile, ...next.excludedByFile },
+    event: {
+      originTimeJst: next.event.originTimeJst,
+      stationSeries,
+      peakIntensity: Math.max(prev.event.peakIntensity, next.event.peakIntensity),
+    },
+  }
 }
 
 /** 保存に失敗したか。設定の窓が「0件」と「記録できていない」を見分けるために使う。 */
@@ -67,11 +176,29 @@ function openDb(): Promise<IDBDatabase | null> {
   dbPromise = new Promise<IDBDatabase | null>((resolve) => {
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION)
-      req.onupgradeneeded = () => {
+      req.onupgradeneeded = (ev) => {
         const db = req.result
         if (!db.objectStoreNames.contains(STORE)) {
           const store = db.createObjectStore(STORE, { keyPath: 'importId' })
           store.createIndex(INDEX_BY_ARCHIVE, 'archiveId')
+        }
+        if (!db.objectStoreNames.contains(SUMMARY_STORE)) {
+          const summaries = db.createObjectStore(SUMMARY_STORE, { keyPath: 'importId' })
+          summaries.createIndex(INDEX_BY_ARCHIVE, 'archiveId')
+        }
+        // 版 3 より前の保存は、時刻を直して要約を作り直す（版を上げる同じトランザクションの中で行う）。
+        // 版 2 の要約は直す前の時刻で作られているので、要約も全部書き直す
+        const upgrade = req.transaction
+        if (upgrade && ev.oldVersion > 0 && ev.oldVersion < 3) {
+          const cursorReq = upgrade.objectStore(STORE).openCursor()
+          cursorReq.onsuccess = () => {
+            const cursor = cursorReq.result
+            if (!cursor) return
+            const fixed = correctRecordStart(cursor.value as StoredKyoshinEvent)
+            cursor.update(fixed)
+            upgrade.objectStore(SUMMARY_STORE).put(summarize(fixed))
+            cursor.continue()
+          }
         }
       }
       req.onsuccess = () => {
@@ -87,8 +214,10 @@ function openDb(): Promise<IDBDatabase | null> {
         resolve(null)
       }
       req.onblocked = () => {
-        warnOnce('IndexedDBの版を上げられませんでした（別のタブが開いています）', null)
-        resolve(null)
+        // 古い版を開いた別のタブが閉じるまで、版を上げられない。ここでは諦めずに待つ（閉じれば版上げと移し替えが走り、
+        // onsuccess で解決する）。諦めて null を返すと、移し替えは誰も待たないまま走り、その間の読み書きは「0 件」に見える。
+        // 今の版の別のタブは onversionchange で自分から閉じるので、待つのは更新前のアプリを開いたままのタブがあるときだけ
+        log.warn('[kyoshin-import] IndexedDBの版を上げるのを待っています（古い版のタブが開いています）')
       }
     } catch (e) {
       warnOnce('IndexedDBを開けませんでした（インポートしたデータは保存されません）', e)
@@ -105,8 +234,14 @@ function openDb(): Promise<IDBDatabase | null> {
  * （区別せずnullへ丸めると、IndexedDB障害時に`getMergedKyoshinArchive`が常に「未インポート」を
  * 返し、`kyoshinLocalArchiveSource.ts`の障害可視化＝`setStalled(true)`が永久に発火しなくなる）。
  * UI表示用に「0件扱いでよい」呼び出し側（`countImportedEvents`等）は自分でcatchして丸める。
+ *
+ * `run` は複数の入れ物を触ってよい。結果はトランザクションが完了したとき（書き込みが確定したとき）に返す。
  */
-function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+function txMulti<T>(
+  stores: string[],
+  mode: IDBTransactionMode,
+  run: (t: IDBTransaction, done: (value: T) => void) => void,
+): Promise<T> {
   return openDb().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
@@ -116,15 +251,21 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
           return
         }
         try {
-          const req = run(db.transaction(STORE, mode).objectStore(STORE))
-          req.onsuccess = () => {
+          const t = db.transaction(stores, mode)
+          let value: T | undefined
+          let hasValue = false
+          t.oncomplete = () => {
             markRecovered()
-            resolve(req.result)
+            if (hasValue) resolve(value as T)
+            else reject(new Error('IndexedDBのトランザクションが値を返しませんでした'))
           }
-          req.onerror = () => {
-            warnOnce('インポートデータの読み書きに失敗しました', req.error)
-            reject(req.error ?? new Error('IndexedDBの読み書きに失敗しました'))
+          const fail = () => {
+            warnOnce('インポートデータの読み書きに失敗しました', t.error)
+            reject(t.error ?? new Error('IndexedDBの読み書きに失敗しました'))
           }
+          t.onerror = fail
+          t.onabort = fail
+          run(t, (v) => { value = v; hasValue = true })
         } catch (e) {
           warnOnce('インポートデータの読み書きに失敗しました', e)
           reject(e instanceof Error ? e : new Error(String(e)))
@@ -133,17 +274,40 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
   )
 }
 
-/** 1イベントを保存する（同じ`importId`が既にあれば上書き）。保存できたかを返す。 */
-export async function saveImportedEvent(archiveId: string, event: EventResult): Promise<boolean> {
-  const record: StoredKyoshinEvent = {
+/** 1 つの要求の結果を返す、入れ物 1 つの読み書き。 */
+function tx<T>(storeName: string, mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return txMulti<T>([storeName], mode, (t, done) => {
+    const req = run(t.objectStore(storeName))
+    req.onsuccess = () => done(req.result)
+  })
+}
+
+/**
+ * 1イベントを保存する。同じ`importId`（同じ地震）が既にあれば観測点を足し合わせる。保存できたかを返す。
+ * `excludedStations` はこのファイルで外した観測点の数、`fileName` は同じファイルの読み込み直しを見分けるための名前。
+ */
+export async function saveImportedEvent(archiveId: string, event: EventResult, excludedStations: number, fileName: string): Promise<boolean> {
+  const incoming: StoredKyoshinEvent = {
     importId: `${archiveId}:${event.originTimeJst}`,
     archiveId,
     originTimeJst: event.originTimeJst,
     importedAtMs: Date.now(),
+    excludedByFile: { [fileName]: excludedStations },
+    recordStartCorrected: true,
     event,
   }
   try {
-    await tx('readwrite', (s) => s.put(record))
+    await txMulti<true>([STORE, SUMMARY_STORE], 'readwrite', (t, done) => {
+      const events = t.objectStore(STORE)
+      const getReq = events.get(incoming.importId)
+      getReq.onsuccess = () => {
+        const prev = getReq.result as StoredKyoshinEvent | undefined
+        const record = prev ? mergeSameEvent(prev, incoming) : incoming
+        events.put(record)
+        t.objectStore(SUMMARY_STORE).put(summarize(record))
+        done(true)
+      }
+    })
   } catch {
     return false
   }
@@ -157,7 +321,7 @@ export async function saveImportedEvent(archiveId: string, event: EventResult): 
  * 「0件扱いでよい」呼び出し側は自分でcatchすること）。
  */
 export async function listImportedEvents(archiveId: string): Promise<EventResult[]> {
-  const records = await tx<StoredKyoshinEvent[]>('readonly', (s) =>
+  const records = await tx<StoredKyoshinEvent[]>(STORE, 'readonly', (s) =>
     s.index(INDEX_BY_ARCHIVE).getAll(IDBKeyRange.only(archiveId)) as IDBRequest<StoredKyoshinEvent[]>,
   )
   return records
@@ -169,7 +333,7 @@ export async function listImportedEvents(archiveId: string): Promise<EventResult
  * （失敗自体は`hasImportStorageError()`で別途可視化する）。 */
 export async function countImportedEvents(archiveId: string): Promise<number> {
   try {
-    return await tx<number>('readonly', (s) => s.index(INDEX_BY_ARCHIVE).count(IDBKeyRange.only(archiveId)))
+    return await tx<number>(STORE, 'readonly', (s) => s.index(INDEX_BY_ARCHIVE).count(IDBKeyRange.only(archiveId)))
   } catch {
     return 0
   }
@@ -177,25 +341,79 @@ export async function countImportedEvents(archiveId: string): Promise<number> {
 
 /** 指定アーカイブに紐づくインポート済みイベントをすべて削除する。消せたかどうかを返す。 */
 export async function deleteImportedEvents(archiveId: string): Promise<boolean> {
-  let records: StoredKyoshinEvent[]
+  let keys: IDBValidKey[]
   try {
-    records = await tx<StoredKyoshinEvent[]>('readonly', (s) =>
-      s.index(INDEX_BY_ARCHIVE).getAll(IDBKeyRange.only(archiveId)) as IDBRequest<StoredKyoshinEvent[]>,
-    )
+    keys = await tx<IDBValidKey[]>(STORE, 'readonly', (s) => s.index(INDEX_BY_ARCHIVE).getAllKeys(IDBKeyRange.only(archiveId)))
   } catch {
     // 削除対象を確認できていないため、実際には0件でも「削除できた」と偽らない。
     return false
   }
   let ok = true
-  for (const r of records) {
-    try {
-      await tx('readwrite', (s) => s.delete(r.importId))
-    } catch {
-      ok = false
-    }
+  for (const key of keys) {
+    if (!(await deleteByKey(key))) ok = false
   }
   notifyChanged()
   return ok
+}
+
+/** 1 件を波形と要約の両方から消す。 */
+async function deleteByKey(key: IDBValidKey): Promise<boolean> {
+  try {
+    await txMulti<true>([STORE, SUMMARY_STORE], 'readwrite', (t, done) => {
+      t.objectStore(STORE).delete(key)
+      t.objectStore(SUMMARY_STORE).delete(key)
+      done(true)
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 指定アーカイブに紐づく読み込んだ波形の要約を、発生時刻の昇順で返す。設定の窓の一覧の表示用なので、
+ * 読み取りに失敗したら空にする（失敗自体は`hasImportStorageError()`で別途可視化する）。波形そのものは読まない。
+ */
+export async function listImportedEventSummaries(archiveId: string): Promise<ImportedEventSummary[]> {
+  try {
+    const list = await tx<ImportedEventSummary[]>(SUMMARY_STORE, 'readonly', (s) =>
+      s.index(INDEX_BY_ARCHIVE).getAll(IDBKeyRange.only(archiveId)) as IDBRequest<ImportedEventSummary[]>,
+    )
+    return list.sort((a, b) => a.originTimeJst.localeCompare(b.originTimeJst))
+  } catch {
+    return []
+  }
+}
+
+/** 読み込んだ波形を 1 件だけ消す。消せたかを返す。 */
+export async function deleteImportedEvent(importId: string): Promise<boolean> {
+  const ok = await deleteByKey(importId)
+  if (ok) notifyChanged()
+  return ok
+}
+
+/** 読み込んだ波形をすべて（どのアーカイブに紐づくかを問わず）合わせたもの。 */
+export interface MergedImportedArchive {
+  archive: LocalKyoshinArchive
+  /** 合わせた波形ごとの要約（発生時刻の昇順） */
+  events: ImportedEventSummary[]
+}
+
+/**
+ * 読み込んだ波形を**すべて**読み、`mergeEvents`で 1 つのアーカイブへ組み立てる。
+ * 設定「再生の揺れを読み込んだ波形だけで出す」を入れた再生が使う（再生の時刻がどの地震の範囲かを問わない）。
+ * 1 件も無ければ null。**読み取り自体に失敗した場合はreject**する（`getMergedKyoshinArchive`と同じ理由）。
+ * `id` は組み立てたアーカイブに付ける名前（観測点集合の識別子になる）。
+ */
+export async function getMergedAllImportedArchive(id: string, stepSec: number): Promise<MergedImportedArchive | null> {
+  const records = await tx<StoredKyoshinEvent[]>(STORE, 'readonly', (s) => s.getAll() as IDBRequest<StoredKyoshinEvent[]>)
+  if (records.length === 0) return null
+  records.sort((a, b) => a.originTimeJst.localeCompare(b.originTimeJst))
+  const { stationOrder, siteCoords, seafloor, frames } = mergeEvents(records.map((r) => r.event), stepSec)
+  return {
+    archive: { id, sites: siteCoords, stationCodes: stationOrder, frames, ...(seafloor.some((v) => v) ? { seafloor } : {}) },
+    events: records.map(summarize),
+  }
 }
 
 /**
@@ -207,6 +425,6 @@ export async function deleteImportedEvents(archiveId: string): Promise<boolean> 
 export async function getMergedKyoshinArchive(archiveId: string, stepSec: number): Promise<LocalKyoshinArchive | null> {
   const events = await listImportedEvents(archiveId)
   if (events.length === 0) return null
-  const { stationOrder, siteCoords, frames } = mergeEvents(events, stepSec)
-  return { id: archiveId, sites: siteCoords, stationCodes: stationOrder, frames }
+  const { stationOrder, siteCoords, seafloor, frames } = mergeEvents(events, stepSec)
+  return { id: archiveId, sites: siteCoords, stationCodes: stationOrder, frames, ...(seafloor.some((v) => v) ? { seafloor } : {}) }
 }

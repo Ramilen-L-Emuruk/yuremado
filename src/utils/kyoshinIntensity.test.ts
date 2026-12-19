@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detectionScaleLabelFromValue, detectionScaleTextFromValue, kyoshinDetectionScaleLabel, kyoshinDetectionScaleText, kyoshinIndexLabelText, kyoshinIndexShortLabelText, kyoshinIndexToLabel, kyoshinSubZeroStep, KYOSHIN_SUB_ZERO_COLOR, KYOSHIN_SUB_ZERO_STEP_COLORS } from './kyoshinIntensity'
+import { detectionScaleLabelFromValue, detectionScaleTextFromValue, kyoshinDetectionScaleLabel, kyoshinDetectionScaleText, kyoshinIndexLabelText, kyoshinIndexShortLabelText, kyoshinIndexToLabel, kyoshinSubZeroStep, kyoshinValueToIndex, KYOSHIN_SUB_ZERO_COLOR, KYOSHIN_SUB_ZERO_STEP_COLORS } from './kyoshinIntensity'
 import { ja } from '../i18n/messages/ja'
 import { en } from '../i18n/messages/en'
 import { SHINDO0_COLOR } from './measuredIntensity'
@@ -99,5 +99,25 @@ describe('震度0 未満の段の色', () => {
     expect(kyoshinSubZeroStep(9)).toBe(5)
     expect(kyoshinSubZeroStep(-3)).toBe(0)
     expect(kyoshinSubZeroStep(Number.NaN)).toBe(0)
+  })
+})
+
+describe('計算した震度を段階にする（読み込んだ波形。生放送の段階にそろえて切り上げる）', () => {
+  it('正: 段の値の 0.5 下より上なら上の段になる（4.986 は 16 = 5.0 = 5強、4.6 も 16）', () => {
+    expect(kyoshinValueToIndex(4.986)).toBe(16)
+    expect(kyoshinValueToIndex(4.6)).toBe(16)
+    expect(kyoshinIndexToLabel(kyoshinValueToIndex(4.6))).toBe('5強')
+  })
+
+  it('対照: ちょうど段の値は、その段のまま（割り算の誤差で上へ繰り上げない）', () => {
+    expect(kyoshinValueToIndex(5.0)).toBe(16)
+    expect(kyoshinValueToIndex(4.5)).toBe(15)
+    expect(kyoshinValueToIndex(0)).toBe(6)
+    expect(kyoshinValueToIndex(0.1 + 0.2 - 0.3)).toBe(6)
+  })
+
+  it('安全弁: 範囲の外は 0 と 20 で止める', () => {
+    expect(kyoshinValueToIndex(-5)).toBe(0)
+    expect(kyoshinValueToIndex(9)).toBe(20)
   })
 })

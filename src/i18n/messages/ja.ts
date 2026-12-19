@@ -1071,7 +1071,7 @@ export const ja = {
       soundTest: '通知音テスト',
       test: 'テスト機能',
       replay: 'テスト時刻設定',
-      knet: 'K-NETデータの取り込み',
+      knet: '地震波形データの取り込み',
       diag: '診断ログ',
     },
     common: {
@@ -2124,10 +2124,10 @@ export const ja = {
       },
     },
     replay: {
-      note: '指定した日時の地震情報・津波・緊急地震速報を再生します（2020年11月18日以降。緊急地震速報だけは2022年7月20日以降）。 リアルタイム震度は直近の期間と、下記の地震でのみ再生できます。',
+      note: '指定した日時の地震情報・津波・緊急地震速報を再生します（2020年11月18日以降。緊急地震速報だけは2022年7月20日以降）。 リアルタイム震度は直近の期間と、下記の地震・読み込んだ波形の範囲でのみ再生できます。',
       archives: {
         label: '収録済みの地震',
-        description: 'ここから再生すると地震情報・津波は再現されますが、リアルタイム震度は含まれません。必要な場合は下記の「K-NETデータの取り込み」から読み込んでください。',
+        description: 'ここから再生すると地震情報・津波は再現されますが、リアルタイム震度は含まれません。必要な場合は下記の「地震波形データの取り込み」から読み込んでください。',
         /**
          * 収録済みの地震の名前（鍵は目録 `public/data/historical-archives/index.json` の `id`）。表に無い地震は目録の `label` のまま出す
          * （→ `utils/historicalArchiveLabel.ts`）
@@ -2153,6 +2153,16 @@ export const ja = {
       },
       since: (at: string) => `${at} から`,
       reset: 'リセット',
+      /**
+       * 再生の揺れの状態（設定「再生の揺れを読み込んだ波形だけで出す」を入れて再生している間）。時刻は日本時間の `HH:MM:SS`
+       * （2026-12-19 ユーザー選択「この文面で進める (Recommended)」）
+       */
+      kyoshinStatus: {
+        found: (n: number, from: string, to: string, inRange: boolean) =>
+          `揺れ: 読み込んだ波形（${n} 点）・記録 ${from}〜${to}・${inRange ? 'いまは記録の範囲内' : 'いまは記録の範囲外（空のまま）'}`,
+        none: '揺れ: 読み込んだ波形がありません',
+        failed: '揺れ: 読み込んだ波形を読み出せません',
+      },
     },
     knet: {
       importing: '取り込み中…',
@@ -2162,10 +2172,25 @@ export const ja = {
       excluded: (fileName: string, n: number) => `${fileName}：読めない、または震度を計算できない観測点 ${n} 点を除いて取り込みました`,
       row: {
         label: '地震波形データを読み込む',
-        description: '防災科研（NIED）のサイトからダウンロードしたK-NET/KiK-netの地震波形ファイル（ZIP）を選ぶと、その地震の揺れを「リアルタイム震度」タブで再生できるようになります。複数のファイルをまとめて選ぶと、1つの地震としてまとめて読み込まれます。データはこの端末だけに保存され、外部には送信されません。',
-        hint: '上の地震一覧にある地震のみ読み込めます',
+        description: '防災科研（NIED）のサイトからダウンロードしたK-NET/KiK-net、またはS-net・DONET・N-netの地震波形ファイル（ZIP）を選ぶと、その地震の揺れを「リアルタイム震度」タブで再生できるようになります。複数のファイルをまとめて選ぶと、1つの地震としてまとめて読み込まれます。データはこの端末だけに保存され、外部には送信されません。',
+        hint: '一覧に無い地震の波形も読み込めます。再生の揺れに使うには、下の切り替えを入れてください',
       },
-      noArchive: (at: string) => `この地震（${at}）に対応するデータが見つかりません`,
+      /**
+       * 収録済みの地震に当たらず「読み込んだ波形」として保存した 1 件。`origin` は発生時刻（日本時間 `YYYY/MM/DD HH:MM`）、
+       * `from`・`to` は記録の最初と最後（`HH:MM:SS`）、`excluded` は外した観測点の数（0・不明なら括弧を出さない）
+       */
+      unbound: (origin: string, n: number, from: string, to: string, excluded: number | null) =>
+        `${origin} の地震: ${n} 点・${from}〜${to}${excluded ? `（${excluded} 点を除外）` : ''}`,
+      /**
+       * 海底観測網（WIN32）の 1 件。WIN32 は地震の発生時刻を持たないので、`date`（記録の最初の日、`YYYY/MM/DD`）と読んだ網の名前を出す。
+       * 網の名前は防災科研の配る名前のまま（2026-12-19 ユーザー選択「網の名前 (Recommended)」）
+       */
+      unboundSeafloor: (networks: readonly string[], date: string, n: number, from: string, to: string, excluded: number | null) =>
+        `${networks.join('・')} ${date}: ${n} 点・${from}〜${to}${excluded ? `（${excluded} 点を除外）` : ''}`,
+      importedOnly: {
+        label: '再生の揺れを読み込んだ波形だけで出す',
+        description: 'オンにすると、再生中のリアルタイム震度は読み込んだ波形だけから出します。波形の無い時刻は空のままにし、ほかの取得元へは切り替えません。電文はこれまでどおり受け取ります。',
+      },
       saveFailed: '保存に失敗しました（この端末では保存機能が使えない可能性があります）',
       deleteFailed: '削除に失敗しました（この端末では保存機能が使えない可能性があります）',
     },
@@ -2423,7 +2448,7 @@ export const ja = {
     changed: '最新の情報で変わりました',
   } satisfies Record<UpdateStatus, string>,
   /**
-   * 画面に届くエラーの文（再生の帯・地震タブの履歴の帯・K-NET の取り込みの失敗。→ `utils/localizedError.ts`）。
+   * 画面に届くエラーの文（再生の帯・地震タブの履歴の帯・地震波形データの取り込みの失敗。→ `utils/localizedError.ts`）。
    * エラーの `message` もこの日本語の文で組むので、ログと記録には日本語が残る。ほかの言語の、普段は出ない実装の誤りの文には
    * 頭に「Internal error:」の類を付ける。ファイル名・値・URL・K-NET のファイルの欄の名前（`Scale Factor` など）はそのまま
    */
@@ -2489,6 +2514,13 @@ export const ja = {
     knetDurationUnjudgeable: (seconds: number, hz: number) => `${seconds} 秒の判定ができない（毎秒 ${hz} 回）`,
     knetNonFiniteSample: (position: number) => `有限でないサンプルが混じっている: 位置 ${position}`,
     knetStepSecPositive: () => 'stepSec は正の数で指定すること',
+    /**
+     * 海底観測網（S-net・DONET・N-net）の WIN32 の ZIP の取り込み（`utils/seafloor`）。`network` は観測網の名前、`file` は失敗した `.cnt` のファイル名。
+     * 「チャネルテーブル」は防災科研の語（Hi-net の「WIN チャネルテーブル」）（2026-12-19 ユーザー選択「この案で入れる (Recommended)」）
+     */
+    win32NoTableOrWave: () => 'ZIP内にチャネルテーブル(.ch)か波形ファイル(.cnt)が見つかりませんでした',
+    win32NoCompleteStation: (network: string) => `${network}: 3成分が揃った観測点が0件です`,
+    win32Unreadable: (file: string) => `${file}: WIN32形式として読めませんでした`,
     fftLengthMismatch: (n: number, m: number) => `実部と虚部の長さが違う: ${n}/${m}`,
     fftNotPowerOfTwo: (n: number) => `長さが 2 の冪でない: ${n}`,
   },

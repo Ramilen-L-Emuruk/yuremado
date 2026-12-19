@@ -25,11 +25,16 @@
 //   --expected-max-intensity: 既知の最大震度（計測震度換算値、全イベント通して）との差が
 //         1.0を超えたら警告を出す。算出パイプラインの単位取り違え等、明らかな誤りに
 //         早期に気付くための任意の検算
+//   --out-dir: 書き出す場所（既定はこのリポジトリの public/data/historical-archives-kyoshin）。
+//         ワークツリーで直したスクリプトで、メインの checkout のアーカイブを作り直すときに使う
 //
-// 認証情報の置き場所は .env.local（NIED_KNET_USER / NIED_KNET_PASSWORD）。
+// 取得した ZIP はメインの checkout の .cache/knet-cache/<イベントディレクトリ名>.zip に残し、次からは
+// 防災科研へ取りに行かずにそこから読む（--origin との差が許容誤差の中にある控えを探す）。
+//
+// 認証情報の置き場所は .env.local（NIED_KNET_USER / NIED_KNET_PASSWORD）。控えだけで済むときは要らない。
 // NIEDの登録は https://hinetwww11.bosai.go.jp/nied/registration/ から行う（利用者本人の責任）。
-import { writeFile, mkdir } from 'node:fs/promises'
-import { readFileSync } from 'node:fs'
+import { writeFile, mkdir, rename } from 'node:fs/promises'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -37,6 +42,7 @@ import { buildEventResultFromZip } from '../src/utils/knet/buildEventResultFromZ
 import { STEP_SEC_DEFAULT } from '../src/utils/knet/intensityCommon'
 import { mergeEvents, type EventResult } from '../src/utils/knet/kyoshinEventMerge'
 import type { LocalKyoshinArchive } from '../src/types/localKyoshinArchive'
+import { cacheDir } from './lib/cacheDir.mjs'
 
 /** 期待値との差がこれを超えたら警告する（計測震度のスケール）。 */
 const SANITY_CHECK_TOLERANCE = 1.0
@@ -73,6 +79,7 @@ interface CliArgs {
   id: string
   stepSec: number
   expectedMaxIntensity: number | null
+  outDir: string
 }
 
 function parseCliArgs(): CliArgs {
@@ -82,6 +89,7 @@ function parseCliArgs(): CliArgs {
       id: { type: 'string' },
       'step-sec': { type: 'string' },
       'expected-max-intensity': { type: 'string' },
+      'out-dir': { type: 'string' },
     },
   })
 
@@ -111,6 +119,7 @@ function parseCliArgs(): CliArgs {
     id,
     stepSec,
     expectedMaxIntensity: values['expected-max-intensity'] ? Number(values['expected-max-intensity']) : null,
+    outDir: values['out-dir'] ?? join(repoRoot, 'public', 'data', 'historical-archives-kyoshin'),
   }
 }
 
@@ -179,8 +188,51 @@ async function findNearestEventDirectory(originTimeJst: string, auth: string): P
   return best.ts
 }
 
-/** K-NET/KiK-netのHTTPSダウンロード（Basic認証）。URLパターンは kyoshin.bosai.go.jp/ja/https_download/ 参照。 */
-async function downloadKnetZip(originTimeJst: string, user: string, password: string): Promise<Uint8Array> {
+/** 防災科研の認証情報。控えだけで済むときは読まない（読むのは取りに行くときだけ） */
+interface Credentials { user: string; password: string }
+
+function requireCredentials(): Credentials {
+  const user = process.env.NIED_KNET_USER
+  const password = process.env.NIED_KNET_PASSWORD
+  if (!user || !password) {
+    if (hasByteOrderMark(join(repoRoot, '.env.local'))) {
+      throw new Error('NIED_KNET_USER / NIED_KNET_PASSWORD が必要です（.env.local がBOM付きで保存されています。BOMなしUTF-8で保存し直してください）')
+    }
+    throw new Error('NIED_KNET_USER / NIED_KNET_PASSWORD が必要です（.env.local または環境変数）')
+  }
+  return { user, password }
+}
+
+/** 取得した ZIP の控え（メインの checkout の .cache/knet-cache。ファイル名はイベントディレクトリ名） */
+const KNET_CACHE_DIR = cacheDir('knet-cache')
+
+/** --origin との差が許容誤差の中にある控えの ZIP（一番近いもの）。無ければ null */
+function findCachedZip(originTimeJst: string): { path: string; eventTs: string; diffMs: number } | null {
+  if (!existsSync(KNET_CACHE_DIR)) return null
+  const targetMs = parseKnetTimestamp(originTimeJst)
+  let best: { path: string; eventTs: string; diffMs: number } | null = null
+  for (const name of readdirSync(KNET_CACHE_DIR)) {
+    const m = /^(\d{14})\.zip$/.exec(name)
+    if (!m) continue
+    const diffMs = Math.abs(parseKnetTimestamp(m[1]) - targetMs)
+    if (diffMs <= EVENT_MATCH_TOLERANCE_MS && (best === null || diffMs < best.diffMs)) {
+      best = { path: join(KNET_CACHE_DIR, name), eventTs: m[1], diffMs }
+    }
+  }
+  return best
+}
+
+/**
+ * K-NET/KiK-netの ZIP を得る。控えにあればそれを読み、無ければ HTTPS でダウンロード（Basic認証）して控えに残す。
+ * URLパターンは kyoshin.bosai.go.jp/ja/https_download/ 参照。
+ */
+async function getKnetZip(originTimeJst: string): Promise<Uint8Array> {
+  const cached = findCachedZip(originTimeJst)
+  if (cached) {
+    console.log(`  控えの ZIP を使う: ${cached.path}（--originとの差 ${Math.round(cached.diffMs / 1000)}秒）`)
+    return new Uint8Array(readFileSync(cached.path))
+  }
+  const { user, password } = requireCredentials()
   const year = originTimeJst.slice(0, 4)
   const month = originTimeJst.slice(4, 6)
   const auth = `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`
@@ -194,20 +246,26 @@ async function downloadKnetZip(originTimeJst: string, user: string, password: st
       + 'NIED_KNET_USER / NIED_KNET_PASSWORD が正しいか確認してください',
     )
   }
-  return new Uint8Array(await res.arrayBuffer())
+  const zip = new Uint8Array(await res.arrayBuffer())
+  await mkdir(KNET_CACHE_DIR, { recursive: true })
+  const cachePath = join(KNET_CACHE_DIR, `${eventTs}.zip`)
+  // 書きかけで落ちた ZIP が控えとして残らないよう、別名で書き切ってから名前を付け替える
+  const partPath = `${cachePath}.part`
+  await writeFile(partPath, zip)
+  await rename(partPath, cachePath)
+  console.log(`  控えに残した: ${cachePath}`)
+  return zip
 }
 
-/** 1つのK-NETイベント（--origin 1件ぶん）をダウンロード・解析し、観測点ごとの震度時系列を算出する。 */
+/** 1つのK-NETイベント（--origin 1件ぶん）を取得・解析し、観測点ごとの震度時系列を算出する。 */
 async function processEvent(
   originTimeJst: string,
-  user: string,
-  password: string,
   stepSec: number,
 ): Promise<EventResult> {
   console.log(`\n=== イベント origin=${originTimeJst} ===`)
   console.log('K-NET/KiK-net強震データを取得中...')
-  const zip = await downloadKnetZip(originTimeJst, user, password)
-  console.log(`ダウンロード完了（${zip.byteLength}バイト）。解凍・パース・震度算出中...`)
+  const zip = await getKnetZip(originTimeJst)
+  console.log(`取得完了（${zip.byteLength}バイト）。解凍・パース・震度算出中...`)
 
   let result: EventResult
   let excludedStations: number
@@ -235,15 +293,17 @@ async function processEvent(
 }
 
 async function main(): Promise<void> {
-  const { originTimesJst, id, stepSec, expectedMaxIntensity } = parseCliArgs()
-  const user = process.env.NIED_KNET_USER
-  const password = process.env.NIED_KNET_PASSWORD
-  if (!user || !password) {
-    console.error('NIED_KNET_USER / NIED_KNET_PASSWORD が必要です（.env.local または環境変数）')
-    if (hasByteOrderMark(join(repoRoot, '.env.local'))) {
-      console.error('  → .env.local がBOM付きで保存されています。BOMなしUTF-8で保存し直してください')
+  const { originTimesJst, id, stepSec, expectedMaxIntensity, outDir } = parseCliArgs()
+  // 控えに無い --origin があるなら、取りかかる前に認証情報を確かめる。無ければ何も書かずに止める
+  // （控えのある分だけでアーカイブを作り、同じ id の既存ファイルを欠けた中身で上書きしないため）
+  const uncached = originTimesJst.filter((o) => findCachedZip(o) === null)
+  if (uncached.length > 0) {
+    try {
+      requireCredentials()
+    } catch (err) {
+      console.error(`控えに無い --origin（${uncached.join(', ')}）を取りに行くのに ${(err as Error).message}`)
+      process.exit(1)
     }
-    process.exit(1)
   }
 
   // イベント単位でtry/catchする: 19件のような大きなバッチで1件（許容誤差を超えたイベント
@@ -254,7 +314,7 @@ async function main(): Promise<void> {
   const eventFailures: { origin: string; message: string }[] = []
   for (const origin of originTimesJst) {
     try {
-      events.push(await processEvent(origin, user, password, stepSec))
+      events.push(await processEvent(origin, stepSec))
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error(`origin=${origin} をスキップします: ${message}`)
@@ -284,9 +344,10 @@ async function main(): Promise<void> {
     sites: siteCoords,
     stationCodes: stationOrder,
     frames,
+    // 記録の先頭を Record Time の 15 秒前として計算した印（無いファイルはアプリが読むときに 15 秒早める）
+    recordStartCorrected: true,
   }
 
-  const outDir = join(repoRoot, 'public', 'data', 'historical-archives-kyoshin')
   await mkdir(outDir, { recursive: true })
   const outPath = join(outDir, `${id}.json`)
   await writeFile(outPath, JSON.stringify(archive))

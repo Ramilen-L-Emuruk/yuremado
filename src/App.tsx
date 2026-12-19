@@ -86,7 +86,11 @@ import { useSpeechQuietHours } from './hooks/useSpeechQuietHours'
 import { useUnreceivedSpeechFollow } from './hooks/useUnreceivedSpeechFollow'
 import { useBorrowedHypocenterFollow, type BorrowedHypocenterShowResult } from './hooks/useBorrowedHypocenterFollow'
 import { useKyoshinAlerts } from './hooks/useKyoshinAlerts'
-import { useKyoshinRealtime } from './hooks/useKyoshinRealtime'
+import { REPLAY_RELEASE_LAG_MS, useKyoshinRealtime } from './hooks/useKyoshinRealtime'
+import { ALL_IMPORTED_KYOSHIN_ID } from './services/kyoshinLocalArchiveSource'
+import { kyoshinReplayStatus, pickStatusRange } from './utils/kyoshinReplayStatus'
+import { maskSeafloorIndices } from './utils/seafloor/seafloorMask'
+import type { KyoshinReplayStatusLine } from './components/SettingsTab/kyoshinReplayStatusLine'
 import { useKyoshinDetectorV2 } from './hooks/useKyoshinDetectorV2'
 import { useKyoshinMissingHold } from './hooks/useKyoshinMissingHold'
 import { useDetectionDiagnostics } from './hooks/useDetectionDiagnostics'
@@ -2756,11 +2760,17 @@ export function App() {
   // ことがあり、それをそのまま使うと一瞬だけ「収録範囲外」と誤判定してYahooのアーカイブ
   // ソースが起動し、2018年等の到達不能な日付へのfetchが403エラーとしてコンソールに残る
   // （実機確認で発覚。テスト時刻設定の手動入力で再現した）。
+  //
+  // 設定「再生の揺れを読み込んだ波形だけで出す」を入れていれば、時刻を問わず読み込んだ波形すべてを使う
+  // （`ALL_IMPORTED_KYOSHIN_ID`）。記録の範囲外は空のままにし、ほかの取得元へは切り替えない。
+  // 電文の取得（`fetchReplayEvents`）は収録済みの地震の一覧で決まるので、この切り替えでは変わらない。
+  const replayImportedKyoshinOnly = settings.replayImportedKyoshinOnly
   const localKyoshinArchiveId = useMemo(() => {
     if (replayTimeOffset == null) return null
+    if (replayImportedKyoshinOnly) return ALL_IMPORTED_KYOSHIN_ID
     const now = new Date(Date.now() + replayTimeOffset)
     return findCoveringArchiveSync(historicalArchives, now, new Date(now.getTime() + 1))?.id ?? null
-  }, [replayTimeOffset, nowTick, historicalArchives])
+  }, [replayTimeOffset, nowTick, historicalArchives, replayImportedKyoshinOnly])
 
   // 強震モニタ（Yahoo hypoInfo）の緊急地震速報は全員が受ける。同じ地震は DMDATA の報が届いたら丸ごと置き換える
   // （`mergeEewReport`。docs/relay-server-design.md §0 の 2026-10-30 の行）
@@ -2769,9 +2779,79 @@ export function App() {
     timeOffset: replayTimeOffset,
     localArchiveId: localKyoshinArchiveId,
   })
+  // 再生の揺れの状態（設定の窓の 1 行と `window.__replay.kyoshin()`。→ `utils/kyoshinReplayStatus.ts`）。
+  // 設定の窓へは、変わったときだけ参照の変わる値を渡す（再生中に毎秒描き直させない）
+  const kyoshinLocalLoad = kyoshin.localLoad
+  const statusDataMs = replayTimeOffset == null ? null : serverNow() - REPLAY_RELEASE_LAG_MS
+  const statusPick = kyoshinLocalLoad?.kind === 'found' && statusDataMs != null ? pickStatusRange(kyoshinLocalLoad.ranges, statusDataMs) : null
+  const statusLineKind = !replayImportedKyoshinOnly || replayTimeOffset == null ? null
+    : kyoshinLocalLoad == null ? 'loading' : kyoshinLocalLoad.kind
+  const statusStations = kyoshinLocalLoad?.kind === 'found' ? kyoshinLocalLoad.stationCount : 0
+  const kyoshinStatusLine = useMemo<KyoshinReplayStatusLine | null>(() => {
+    if (statusLineKind == null) return null
+    if (statusLineKind !== 'found') return { kind: statusLineKind }
+    if (statusPick == null) return { kind: 'none' }
+    return { kind: 'found', stationCount: statusStations, startMs: statusPick.range.startMs, endMs: statusPick.range.endMs, inRange: statusPick.inRange }
+  }, [statusLineKind, statusStations, statusPick?.range.startMs, statusPick?.range.endMs, statusPick?.inRange]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 録画の道具が読む口（下の `__replay`）は呼ばれた時点の値で組むので、組む材料を ref に置く
+  const kyoshinStatusInputRef = useRef({ importedOnly: replayImportedKyoshinOnly, timeOffset: replayTimeOffset, localArchiveId: localKyoshinArchiveId, load: kyoshinLocalLoad, updateSetting })
+  useEffect(() => {
+    kyoshinStatusInputRef.current = { importedOnly: replayImportedKyoshinOnly, timeOffset: replayTimeOffset, localArchiveId: localKyoshinArchiveId, load: kyoshinLocalLoad, updateSetting }
+  })
+  useEffect(() => {
+    const replayAccess = (window as unknown as Record<string, Record<string, unknown> | undefined>).__replay
+    if (replayAccess == null) return
+    /**
+     * 再生のリアルタイム震度の状態（取得元・読み込みの成否・観測点数・記録の期間・外した観測点・いまが範囲内か）。
+     * 録画の前に確かめ、台帳に残すために置く（→ docs/spec/recording-interface-spec.md）
+     */
+    replayAccess.kyoshin = () => {
+      const s = kyoshinStatusInputRef.current
+      return kyoshinReplayStatus({
+        importedOnly: s.importedOnly,
+        replaying: s.timeOffset != null,
+        localArchiveId: s.localArchiveId,
+        allImportedId: ALL_IMPORTED_KYOSHIN_ID,
+        load: s.load,
+        nowMs: serverNow(),
+        releaseLagMs: REPLAY_RELEASE_LAG_MS,
+      })
+    }
+    /** 取得元を切り替える（設定「再生の揺れを読み込んだ波形だけで出す」と同じ。`'imported'` で入、`'default'` で切） */
+    replayAccess.setKyoshinSource = (source: unknown) => {
+      if (source !== 'imported' && source !== 'default') throw new Error(`取得元は 'imported' か 'default' で指定してください: ${String(source)}`)
+      kyoshinStatusInputRef.current.updateSetting('replayImportedKyoshinOnly', source === 'imported')
+    }
+    return () => {
+      delete replayAccess.kyoshin
+      delete replayAccess.setKyoshinSource
+    }
+  }, [])
   // 強震モニタの揺れ検知は組み合わせの検知器（`utils/kyoshinEnsembleDetector`）で行う。
   // 検知結果は音・自動タブ切替・自動フィット・地図オーバーレイ・リアルタイムタブのカードを駆動する。
-  const kyoshinV2 = useKyoshinDetectorV2(kyoshin.sites, kyoshin.indices, kyoshin.dataTime, kyoshin.sitesSiteConfigId, kyoshin.indicesSiteConfigId, true, kyoshin.supplyKey, kyoshin.warmup, kyoshin.backfill)
+  //
+  // 海底の観測網の点（読み込んだ S-net・DONET・N-net）は地図に出すだけで、検知器には欠測として渡す
+  // （2026-12-19 ユーザー選択「地図に出すだけ (Recommended)」。→ `utils/seafloor/seafloorMask.ts`）。助走のフレームも同じに外す
+  const kyoshinSeafloor = kyoshinLocalLoad?.kind === 'found' ? kyoshinLocalLoad.seafloor : null
+  const kyoshinDetectorIndices = useMemo(
+    () => maskSeafloorIndices(kyoshin.indices, kyoshinSeafloor),
+    [kyoshin.indices, kyoshinSeafloor],
+  )
+  const kyoshinDetectorWarmup = useMemo(
+    () => (kyoshin.warmup == null || kyoshinSeafloor == null
+      ? kyoshin.warmup
+      : {
+          ...kyoshin.warmup,
+          frames: kyoshin.warmup.frames.map((f) => {
+            const masked = maskSeafloorIndices(f.indices, kyoshinSeafloor)
+            return masked === f.indices ? f : { ...f, indices: masked }
+          }),
+        }),
+    [kyoshin.warmup, kyoshinSeafloor],
+  )
+  // 遡りの取り込み（`kyoshin.backfill`）は海底の点を外していない。読み込んだ波形の供給は遡りを呼ばない
+  // （`kyoshinLocalArchiveSource` は `sink.backfill` を使わない）ので、海底の点がここから入ることは無い
+  const kyoshinV2 = useKyoshinDetectorV2(kyoshin.sites, kyoshinDetectorIndices, kyoshin.dataTime, kyoshin.sitesSiteConfigId, kyoshin.indicesSiteConfigId, true, kyoshin.supplyKey, kyoshinDetectorWarmup, kyoshin.backfill)
   // 検知の束の広がりを EEW の自動解除へ渡す（`utils/eewSpreadHold.ts`）。供給が作り直される（時間軸が変わる）と
   // データ時刻が空になり、検知器は束の名前を振り直すので、そのとき覚えた束を捨てる
   useEffect(() => {
@@ -2811,7 +2891,8 @@ export function App() {
   useDetectionDiagnostics(
     kyoshinV2.detections,
     kyoshinSitesGated,
-    kyoshinIndicesGated,
+    // 検知器が見たのと同じ値（海底の点を外したもの）を記録する
+    kyoshinIndicesGated === kyoshin.indices ? kyoshinDetectorIndices : kyoshinIndicesGated,
     kyoshin.dataTime,
     kyoshin.indicesSiteConfigId,
   )
@@ -3890,6 +3971,7 @@ export function App() {
                     onStopReplay={replay.stop}
                     historicalArchives={historicalArchives}
                     historicalArchivesLoading={historicalArchivesLoading}
+                    kyoshinStatusLine={kyoshinStatusLine}
                     seismoUnreadableCount={seismo.unreadableCount}
                   />
                 </Suspense>

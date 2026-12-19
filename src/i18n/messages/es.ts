@@ -891,7 +891,7 @@ export const es: Messages = {
       soundTest: 'Prueba de sonidos de alerta',
       test: 'Funciones de prueba',
       replay: 'Hora de prueba',
-      knet: 'Importar datos K-NET',
+      knet: 'Importar formas de onda sísmicas',
       diag: 'Registros de diagnóstico',
     },
     common: {
@@ -1939,10 +1939,10 @@ export const es: Messages = {
       },
     },
     replay: {
-      note: 'Reproduce información de terremotos, tsunamis y Alertas Tempranas de Terremoto desde la fecha y hora indicadas (desde 2020年11月18日; las Alertas Tempranas de Terremoto solo desde 2022年7月20日). La intensidad en tiempo real solo se puede reproducir para el período reciente y los terremotos de abajo.',
+      note: 'Reproduce información de terremotos, tsunamis y Alertas Tempranas de Terremoto desde la fecha y hora indicadas (desde 2020年11月18日; las Alertas Tempranas de Terremoto solo desde 2022年7月20日). La intensidad en tiempo real solo se puede reproducir para el período reciente, los terremotos de abajo y el rango de las formas de onda cargadas.',
       archives: {
         label: 'Terremotos guardados',
-        description: 'Al reproducir desde aquí se recrean la información de terremotos y los tsunamis, pero no la intensidad en tiempo real. Si la necesita, cárguela abajo en "Importar datos K-NET".',
+        description: 'Al reproducir desde aquí se recrean la información de terremotos y los tsunamis, pero no la intensidad en tiempo real. Si la necesita, cárguela abajo en "Importar formas de onda sísmicas".',
         names: {
           '2016-kumamoto': 'Terremoto de Kumamoto de 2016',
           '2016-tottori': 'Terremoto del centro de Tottori de 2016',
@@ -1964,6 +1964,12 @@ export const es: Messages = {
       },
       since: (at: string) => `desde ${at}`,
       reset: 'Restablecer',
+      kyoshinStatus: {
+        found: (n: number, from: string, to: string, inRange: boolean) =>
+          `Movimiento: formas de onda cargadas (${n} estaciones) · registro ${from}–${to} · ${inRange ? 'ahora dentro del registro' : 'ahora fuera del registro (en blanco)'}`,
+        none: 'Movimiento: no hay formas de onda cargadas',
+        failed: 'Movimiento: no se pudieron leer las formas de onda cargadas',
+      },
     },
     knet: {
       importing: 'Importando…',
@@ -1973,10 +1979,17 @@ export const es: Messages = {
       excluded: (fileName: string, n: number) => `${fileName}: importado sin ${n} estaciones ilegibles o cuya intensidad no se pudo calcular`,
       row: {
         label: 'Cargar formas de onda sísmicas',
-        description: 'Elija archivos de forma de onda (ZIP) de K-NET/KiK-net descargados del sitio del NIED para reproducir el movimiento de ese terremoto en la pestaña "Tiempo real". Si elige varios archivos a la vez, se cargan juntos como un solo terremoto. Los datos solo se guardan en este dispositivo y no se envían fuera.',
-        hint: 'Solo se pueden cargar terremotos de la lista de arriba',
+        description: 'Elija archivos de forma de onda (ZIP) de K-NET/KiK-net o S-net/DONET/N-net descargados del sitio del NIED para reproducir el movimiento de ese terremoto en la pestaña "Tiempo real". Si elige varios archivos a la vez, se cargan juntos como un solo terremoto. Los datos solo se guardan en este dispositivo y no se envían fuera.',
+        hint: 'También se pueden cargar formas de onda de terremotos que no están en la lista. Para usarlas en el movimiento de la reproducción, active el interruptor de abajo',
       },
-      noArchive: (at: string) => `No se encontraron datos para este terremoto (${at})`,
+      unbound: (origin: string, n: number, from: string, to: string, excluded: number | null) =>
+        `Terremoto (${origin}): ${n} estaciones · ${from}–${to}${excluded ? ` (${excluded} estaciones excluidas)` : ''}`,
+      unboundSeafloor: (networks, date, n, from, to, excluded) =>
+        `${networks.join(' · ')} (${date}): ${n} estaciones · ${from}–${to}${excluded ? ` (${excluded} estaciones excluidas)` : ''}`,
+      importedOnly: {
+        label: 'Mostrar el movimiento de la reproducción solo con las formas de onda cargadas',
+        description: 'Si está activado, la intensidad en tiempo real durante la reproducción sale solo de las formas de onda cargadas. Los momentos sin formas de onda quedan en blanco y no se cambia a otra fuente. Los telegramas se reciben como siempre.',
+      },
       saveFailed: 'No se pudo guardar (puede que este dispositivo no permita guardar datos)',
       deleteFailed: 'No se pudo borrar (puede que este dispositivo no permita guardar datos)',
     },
@@ -2221,6 +2234,9 @@ export const es: Messages = {
     knetDurationUnjudgeable: (seconds, hz) => `No se puede evaluar la duración de ${seconds} s (${hz} muestras por segundo)`,
     knetNonFiniteSample: (position) => `Muestra no finita en la posición ${position}`,
     knetStepSecPositive: () => 'Error interno: stepSec debe ser un número positivo',
+    win32NoTableOrWave: () => 'No se encontró ninguna tabla de canales (.ch) ni archivo de forma de onda (.cnt) en el ZIP',
+    win32NoCompleteStation: (network) => `${network}: ninguna estación tiene los 3 componentes`,
+    win32Unreadable: (file) => `${file}: no se pudo leer como formato WIN32`,
     fftLengthMismatch: (n, m) => `Error interno: las partes real e imaginaria tienen longitudes distintas: ${n}/${m}`,
     fftNotPowerOfTwo: (n) => `Error interno: la longitud no es una potencia de 2: ${n}`,
   },

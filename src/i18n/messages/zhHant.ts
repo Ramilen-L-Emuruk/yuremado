@@ -888,7 +888,7 @@ export const zhHant: Messages = {
       soundTest: '提示音測試',
       test: '測試功能',
       replay: '測試時刻設定',
-      knet: '匯入 K-NET 資料',
+      knet: '匯入地震波形資料',
       diag: '診斷紀錄',
     },
     common: {
@@ -1936,10 +1936,10 @@ export const zhHant: Messages = {
       },
     },
     replay: {
-      note: '重播指定日期時間的地震訊息、海嘯、緊急地震警報（2020年11月18日以後。緊急地震警報僅限2022年7月20日以後）。即時震度只能重播最近的期間與下方的地震。',
+      note: '重播指定日期時間的地震訊息、海嘯、緊急地震警報（2020年11月18日以後。緊急地震警報僅限2022年7月20日以後）。即時震度只能重播最近的期間、下方的地震與已載入的波形的範圍。',
       archives: {
         label: '已收錄的地震',
-        description: '從這裡重播會重現地震訊息、海嘯，但不包含即時震度。如有需要，請從下方的「匯入 K-NET 資料」載入。',
+        description: '從這裡重播會重現地震訊息、海嘯，但不包含即時震度。如有需要，請從下方的「匯入地震波形資料」載入。',
         names: {
           '2016-kumamoto': '2016年熊本地震',
           '2016-tottori': '2016年鳥取縣中部地震',
@@ -1961,6 +1961,12 @@ export const zhHant: Messages = {
       },
       since: (at: string) => `自 ${at} 起`,
       reset: '重設',
+      kyoshinStatus: {
+        found: (n: number, from: string, to: string, inRange: boolean) =>
+          `搖晃：已載入的波形（${n} 個測站）・記錄 ${from}〜${to}・${inRange ? '現在在記錄範圍內' : '現在在記錄範圍外（保持空白）'}`,
+        none: '搖晃：沒有已載入的波形',
+        failed: '搖晃：無法讀出已載入的波形',
+      },
     },
     knet: {
       importing: '匯入中…',
@@ -1970,10 +1976,17 @@ export const zhHant: Messages = {
       excluded: (fileName: string, n: number) => `${fileName}：已排除 ${n} 個無法讀取或無法計算震度的觀測點後匯入`,
       row: {
         label: '載入地震波形資料',
-        description: '選擇從防災科研（NIED）網站下載的 K-NET/KiK-net 地震波形檔案（ZIP）後，即可在「即時」分頁重播該地震的搖晃。一次選擇多個檔案時，會合併為1個地震載入。資料只儲存在此裝置上，不會傳送到外部。',
-        hint: '只能載入上方地震列表中的地震',
+        description: '選擇從防災科研（NIED）網站下載的 K-NET/KiK-net 或 S-net・DONET・N-net 地震波形檔案（ZIP）後，即可在「即時」分頁重播該地震的搖晃。一次選擇多個檔案時，會合併為1個地震載入。資料只儲存在此裝置上，不會傳送到外部。',
+        hint: '列表中沒有的地震的波形也可以載入。要用於重播的搖晃，請打開下方的開關',
       },
-      noArchive: (at: string) => `找不到與此地震（${at}）對應的資料`,
+      unbound: (origin: string, n: number, from: string, to: string, excluded: number | null) =>
+        `${origin} 的地震：${n} 個測站・${from}〜${to}${excluded ? `（排除 ${excluded} 個測站）` : ''}`,
+      unboundSeafloor: (networks, date, n, from, to, excluded) =>
+        `${networks.join('・')} ${date}：${n} 個測站・${from}〜${to}${excluded ? `（排除 ${excluded} 個測站）` : ''}`,
+      importedOnly: {
+        label: '重播的搖晃只用已載入的波形顯示',
+        description: '打開後，重播中的即時震度只來自已載入的波形。沒有波形的時刻保持空白，不切換到其他來源。電文照常接收。',
+      },
       saveFailed: '儲存失敗（此裝置可能無法使用儲存功能）',
       deleteFailed: '刪除失敗（此裝置可能無法使用儲存功能）',
     },
@@ -2214,6 +2227,9 @@ export const zhHant: Messages = {
     knetDurationUnjudgeable: (seconds, hz) => `無法判定 ${seconds} 秒的持續時間（每秒 ${hz} 次）`,
     knetNonFiniteSample: (position) => `混有非有限的樣本: 位置 ${position}`,
     knetStepSecPositive: () => '內部錯誤: stepSec 必須是正數',
+    win32NoTableOrWave: () => 'ZIP 中沒有找到通道表（.ch）或波形檔案（.cnt）',
+    win32NoCompleteStation: (network) => `${network}: 沒有三個分量齊全的觀測點`,
+    win32Unreadable: (file) => `${file}：無法以 WIN32 格式讀取`,
     fftLengthMismatch: (n, m) => `內部錯誤: 實部與虛部的長度不同: ${n}/${m}`,
     fftNotPowerOfTwo: (n) => `內部錯誤: 長度不是 2 的冪: ${n}`,
   },
