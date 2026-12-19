@@ -6,10 +6,12 @@ vi.mock('../utils/logger', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../utils/logger')>()),
   log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
+// 読み込みが変わった知らせを、テストから起こせるように控える
+const importsChanged = vi.hoisted(() => ({ listeners: [] as (() => void)[] }))
 vi.mock('../utils/kyoshinImportDb', () => ({
   getMergedKyoshinArchive: vi.fn().mockResolvedValue(null),
   getMergedAllImportedArchive: vi.fn(),
-  onImportsChanged: vi.fn(() => () => {}),
+  onImportsChanged: vi.fn((cb: () => void) => { importsChanged.listeners.push(cb); return () => {} }),
 }))
 
 import { getMergedAllImportedArchive, getMergedKyoshinArchive, type ImportedEventSummary } from '../utils/kyoshinImportDb'
@@ -106,7 +108,8 @@ describe('読み込んだ波形をすべて合わせた供給', () => {
     clearLocalKyoshinArchiveCache()
     vi.stubGlobal('fetch', vi.fn())
     vi.mocked(getMergedAllImportedArchive).mockReset()
-    vi.mocked(getMergedKyoshinArchive).mockClear()
+    // 地震ごとの読み込みは既定で「無い」に戻す（途中で落ちたテストの既定値を次へ残さない）
+    vi.mocked(getMergedKyoshinArchive).mockReset().mockResolvedValue(null)
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -171,6 +174,107 @@ describe('読み込んだ波形をすべて合わせた供給', () => {
     await vi.waitFor(() => expect(reports).toEqual([{ kind: 'failed' }]))
     expect(s.setStalled).toHaveBeenCalledWith(true)
     expect(fetch).not.toHaveBeenCalled()
+  })
+
+  describe('読み足した後の始め直し（観測点集合の名前）', () => {
+    const merged = (sites: [number, number][]) => ({
+      archive: {
+        id: ALL_IMPORTED_KYOSHIN_ID,
+        sites,
+        stationCodes: sites.map((_, i) => `S${i}`),
+        frames: [{ time: '2026-12-18T12:56:00.000Z', indices: sites.map(() => 5) }],
+      },
+      events: [summary],
+    })
+    const ONE: [number, number][] = [[43.0, 144.0]]
+    const TWO: [number, number][] = [[43.0, 144.0], [41.0, 143.0]]
+    /** 供給を始め、最初に積まれたフレームと供給を返す */
+    async function startSupply() {
+      const s = sink()
+      const source = createLocalKyoshinArchiveSource(ALL_IMPORTED_KYOSHIN_ID, () => {})
+      source.start(s)
+      await vi.waitFor(() => expect(s.enqueue).toHaveBeenCalled())
+      return { source, frame: s.enqueue.mock.calls[0][0] as KyoshinFrame }
+    }
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-18T12:55:00.000Z'))
+    })
+
+    it('正: 読み込みが変わった後に始め直すと、別の名前で新しい観測点の並びを返す（古い並びを使い回させない）', async () => {
+      vi.mocked(getMergedAllImportedArchive).mockResolvedValue(merged(ONE))
+      const before = await startSupply()
+      vi.mocked(getMergedAllImportedArchive).mockResolvedValue(merged(TWO))
+      for (const cb of importsChanged.listeners) cb()
+      const after = await startSupply()
+
+      expect(after.frame.sitesKey).not.toBe(before.frame.sitesKey)
+      expect(after.frame.indices).toHaveLength(2)
+      await expect(after.source.resolveSites(after.frame.sitesKey)).resolves.toEqual(TWO)
+    })
+
+    it('対照: 読み込みが変わらなければ、始め直しても同じ名前（観測点の並びを取り直さない）', async () => {
+      vi.mocked(getMergedAllImportedArchive).mockResolvedValue(merged(ONE))
+      const first = await startSupply()
+      const second = await startSupply()
+      expect(second.frame.sitesKey).toBe(first.frame.sitesKey)
+      expect(getMergedAllImportedArchive).toHaveBeenCalledTimes(1)
+    })
+
+    it('正: 読んでいる間に読み込みが変わったら読み直し、新しい版の名前と中身で流す', async () => {
+      vi.mocked(getMergedAllImportedArchive).mockResolvedValue(merged(ONE))
+      const before = await startSupply()
+      for (const cb of importsChanged.listeners) cb()
+      // 1 回目の読み込みの途中で、読み込みがもう一度変わる
+      vi.mocked(getMergedAllImportedArchive).mockReset()
+      vi.mocked(getMergedAllImportedArchive)
+        .mockImplementationOnce(async () => { for (const cb of importsChanged.listeners) cb(); return merged(ONE) })
+        .mockResolvedValue(merged(TWO))
+      const after = await startSupply()
+
+      expect(getMergedAllImportedArchive).toHaveBeenCalledTimes(2)
+      expect(after.frame.sitesKey).not.toBe(before.frame.sitesKey)
+      expect(after.frame.indices).toHaveLength(2)
+      await expect(after.source.resolveSites(after.frame.sitesKey)).resolves.toEqual(TWO)
+    })
+
+    it('正: 地震ごとの読み込んだ波形も、読み込みが変わると別の名前になる', async () => {
+      const event = {
+        id: '2018-iburi',
+        sites: ONE,
+        stationCodes: ['S0'],
+        frames: [{ time: '2026-12-18T12:56:00.000Z', indices: [5] }],
+      }
+      vi.mocked(getMergedKyoshinArchive).mockResolvedValue(event)
+      const run = async () => {
+        const s = sink()
+        createLocalKyoshinArchiveSource('2018-iburi', () => {}).start(s)
+        await vi.waitFor(() => expect(s.enqueue).toHaveBeenCalled())
+        return (s.enqueue.mock.calls[0][0] as KyoshinFrame).sitesKey
+      }
+      const first = await run()
+      for (const cb of importsChanged.listeners) cb()
+      const second = await run()
+      expect(second).not.toBe(first)
+    })
+
+    it('安全弁: 終わりの欠測の印も、記録のフレームと同じ名前を持つ', async () => {
+      vi.mocked(getMergedAllImportedArchive).mockResolvedValue(merged(ONE))
+      const s = sink()
+      createLocalKyoshinArchiveSource(ALL_IMPORTED_KYOSHIN_ID, () => {}).start(s)
+      await vi.waitFor(() => expect(s.enqueue).toHaveBeenCalledTimes(2))
+      const keys = s.enqueue.mock.calls.map((c) => (c[0] as KyoshinFrame).sitesKey)
+      expect(new Set(keys).size).toBe(1)
+    })
+
+    it('安全弁: 新しい供給は前の版の名前には答えない（件数の違う並びを返さない）', async () => {
+      vi.mocked(getMergedAllImportedArchive).mockResolvedValue(merged(ONE))
+      const before = await startSupply()
+      vi.mocked(getMergedAllImportedArchive).mockResolvedValue(merged(TWO))
+      for (const cb of importsChanged.listeners) cb()
+      const after = await startSupply()
+      await expect(after.source.resolveSites(before.frame.sitesKey)).rejects.toThrow()
+    })
   })
 
   it('安全弁: 止めた後に読み終えても知らせない（前の供給の結果を残さない）', async () => {

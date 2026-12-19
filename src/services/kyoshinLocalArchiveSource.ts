@@ -121,7 +121,11 @@ export function withEndMarkers(
  * （異常系・`setStalled(true)`で可視化する）を呼び出し側が区別できるようにする。
  */
 type LoadResult =
-  | { kind: 'found'; archive: LocalKyoshinArchive; events: ImportedEventSummary[]; prepared?: PreparedFrames }
+  | {
+      kind: 'found'; archive: LocalKyoshinArchive; events: ImportedEventSummary[]; prepared?: PreparedFrames
+      /** フレームの観測点集合の名前（`KyoshinFrame.sitesKey`）。読み込んだ波形から組んだものは中身の版ごとに変わる（{@link importedSitesKey}） */
+      sitesKey: string
+    }
   /** 404、または開発サーバーのSPAフォールバック。通常の配信環境で常に起きる正常系。 */
   | { kind: 'not-generated' }
   /** ネットワーク層の失敗・5xx等・JSON解析失敗・構造不正。ファイルが存在するのに壊れている場合を含む。 */
@@ -167,10 +171,26 @@ function isLocalKyoshinArchive(raw: unknown): raw is LocalKyoshinArchive {
 // 稼働中のソースへ即座に反映（ホットリロード）はしない。稼働中のフレームキューへ過去分を
 // 再投入すると、時刻順キュー（kyoshinFrameQueue）が「到来済みのフレーム」として即座に
 // 消費してしまい、表示が巻き戻る恐れがあるため、意図的に見送っている。
-onImportsChanged(() => cache.clear())
+//
+// 読み込みが変わるたびに版を進め、読み込んだ波形から組んだフレームの観測点集合の名前に付ける。
+// 観測点の並びを取り直すのは名前が変わったときだけ（useKyoshinRealtime の applyFrame）なので、
+// 名前を id のまま固定すると、読み足した後の始め直しで古い並びが残り、件数が合わずに検知が止まる。
+let importVersion = 0
+onImportsChanged(() => {
+  importVersion += 1
+  cache.clear()
+})
+
+/** 読んでいる間に読み込みが変わったときに読み直す回数の上限 */
+const IMPORT_RELOAD_MAX_ATTEMPTS = 3
+
+/** 読み込んだ波形から組んだフレームの観測点集合の名前（読み込みの版ごとに変わる） */
+function importedSitesKey(id: string, version: number): string {
+  return `${id}#${version}`
+}
 
 /** IndexedDBにインポート済みのイベントを統合したアーカイブを試す。未インポートならnull。 */
-async function loadFromImportDb(id: string): Promise<LoadResult | null> {
+async function loadFromImportDb(id: string, sitesKey: string): Promise<LoadResult | null> {
   let archive: LocalKyoshinArchive | null
   try {
     archive = await getMergedKyoshinArchive(id, STEP_SEC_DEFAULT)
@@ -184,11 +204,11 @@ async function loadFromImportDb(id: string): Promise<LoadResult | null> {
     log.warn(`[kyoshinLocalArchive] ${id} のインポート済みデータの統合結果が不正です`)
     return { kind: 'failed', retryable: false }
   }
-  return { kind: 'found', archive, events: [] }
+  return { kind: 'found', archive, events: [], sitesKey }
 }
 
 /** 読み込んだ波形をすべて合わせる（{@link ALL_IMPORTED_KYOSHIN_ID}）。1 件も無ければ「未生成」。静的ファイルは探さない。 */
-async function loadAllImported(): Promise<LoadResult> {
+async function loadAllImported(sitesKey: string): Promise<LoadResult> {
   let merged
   try {
     merged = await getMergedAllImportedArchive(ALL_IMPORTED_KYOSHIN_ID, STEP_SEC_DEFAULT)
@@ -201,7 +221,7 @@ async function loadAllImported(): Promise<LoadResult> {
     log.warn('[kyoshinLocalArchive] 読み込んだ波形の統合結果が不正です')
     return { kind: 'failed', retryable: false }
   }
-  return { kind: 'found', archive: merged.archive, events: merged.events }
+  return { kind: 'found', archive: merged.archive, events: merged.events, sitesKey }
 }
 
 /** 供給へ流す形に組んだフレーム。読み込みの控えと一緒に持ち、再生の始め直しのたびに組み直さない */
@@ -214,15 +234,15 @@ interface PreparedFrames {
   recordedCount: number
 }
 
-function prepareFrames(id: string, archive: LocalKyoshinArchive): PreparedFrames {
+function prepareFrames(id: string, sitesKey: string, archive: LocalKyoshinArchive): PreparedFrames {
   const recorded: KyoshinFrame[] = archive.frames.map((frame) => ({
     time: new Date(frame.time),
     dataTime: frame.time,
-    sitesKey: id,
+    sitesKey,
     indices: frame.indices,
   }))
   const ranges = frameRanges(recorded.map((f) => f.time.getTime()), STEP_SEC_DEFAULT * 1000)
-  const frames = id === ALL_IMPORTED_KYOSHIN_ID ? withEndMarkers(recorded, ranges, archive.sites.length, id) : recorded
+  const frames = id === ALL_IMPORTED_KYOSHIN_ID ? withEndMarkers(recorded, ranges, archive.sites.length, sitesKey) : recorded
   return { frames, ranges, recordedCount: recorded.length }
 }
 
@@ -250,10 +270,23 @@ function loadLocalKyoshinArchive(id: string): Promise<LoadResult> {
   if (cached) return cached
 
   const promise = (async (): Promise<LoadResult> => {
-    const loaded = id === ALL_IMPORTED_KYOSHIN_ID
-      ? await loadAllImported()
-      : (await loadFromImportDb(id)) ?? (await loadStaticFile(id))
-    return loaded.kind === 'found' ? { ...loaded, prepared: prepareFrames(id, loaded.archive) } : loaded
+    // 版は読み始めに取り、読み終えたときに進んでいたら読み直す。読んでいる間に読み込みが変わると、
+    // 新しい中身に古い版の名前が付き、前の再生の古い観測点の並びが使い回される（件数が食い違って検知が止まる）
+    for (let attempt = 0; ; attempt++) {
+      const version = importVersion
+      const importedKey = importedSitesKey(id, version)
+      const loaded = id === ALL_IMPORTED_KYOSHIN_ID
+        ? await loadAllImported(importedKey)
+        : (await loadFromImportDb(id, importedKey)) ?? (await loadStaticFile(id))
+      // 読み直すのは読み込んだ波形から組んだときだけ（静的ファイルは版に依らないので取り直さない）。
+      // 読み込みが続けて変わり続ける間は追いかけ続けない（上限の後は、読み終えた中身を版の進んだ後の名前で返す）
+      const fromImports = id === ALL_IMPORTED_KYOSHIN_ID || (loaded.kind === 'found' && loaded.sitesKey === importedKey)
+      if (fromImports && version !== importVersion && attempt < IMPORT_RELOAD_MAX_ATTEMPTS) continue
+      const result: LoadResult = loaded.kind === 'found' && loaded.sitesKey === importedKey && version !== importVersion
+        ? { ...loaded, sitesKey: importedSitesKey(id, importVersion) }
+        : loaded
+      return result.kind === 'found' ? { ...result, prepared: prepareFrames(id, result.sitesKey, result.archive) } : result
+    }
   })()
 
   cache.set(id, promise)
@@ -322,7 +355,8 @@ function loadStaticFile(id: string): Promise<LoadResult> {
       log.warn(`[kyoshinLocalArchive] ${id}.json の構造が不正です（capture-kyoshin-waveform.ts のバージョン不一致等）`)
       return { kind: 'failed', retryable: false }
     }
-    return { kind: 'found', archive: correctStaticRecordStart(raw), events: [] }
+    // 静的ファイルは中身が変わらないので、名前は id のまま
+    return { kind: 'found', archive: correctStaticRecordStart(raw), events: [], sitesKey: id }
   })()
 }
 
@@ -339,6 +373,8 @@ export function createLocalKyoshinArchiveSource(
 ): KyoshinSource {
   let active = false
   let sites: SiteCoords | null = null
+  /** 流しているフレームの観測点集合の名前（`resolveSites` はこの名前にだけ答える） */
+  let sitesKeyLoaded: string | null = null
 
   const source: KyoshinSource = {
     start(sink) {
@@ -363,8 +399,9 @@ export function createLocalKyoshinArchiveSource(
           return
         }
         sites = result.archive.sites
+        sitesKeyLoaded = result.sitesKey
         sink.setStalled(false)
-        const { frames, ranges, recordedCount } = result.prepared ?? prepareFrames(archiveId, result.archive)
+        const { frames, ranges, recordedCount } = result.prepared ?? prepareFrames(archiveId, result.sitesKey, result.archive)
         onLoaded(ranges.length === 0
           ? { kind: 'none' }
           : {
@@ -393,7 +430,7 @@ export function createLocalKyoshinArchiveSource(
     },
 
     resolveSites(sitesKey) {
-      if (sites === null || sitesKey !== archiveId) {
+      if (sites === null || sitesKey !== sitesKeyLoaded) {
         return Promise.reject(new Error(`[kyoshinLocalArchiveSource] 観測点リストが未取得です (sitesKey=${sitesKey})`))
       }
       return Promise.resolve(sites)
