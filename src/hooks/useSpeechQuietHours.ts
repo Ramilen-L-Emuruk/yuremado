@@ -21,11 +21,11 @@ const REMEASURE_INTERVAL_MS = 30_000
  * @param applies 時間帯を見るか。リプレイ中は偽を渡す。偽の間も測るのは続け、答えだけ偽にする
  */
 export function useSpeechQuietHours(s: SpeechQuietSettings, applies: boolean): boolean {
-  const { ttsQuietEnabled, ttsQuietStartMin, ttsQuietEndMin } = s
+  const { ttsQuietEnabled, ttsQuietStartMin, ttsQuietEndMin, ttsQuietDays } = s
   const [quiet, setQuiet] = useState(() => isSpeechQuietAt(liveServerNow(), s))
 
   useEffect(() => {
-    const cfg = { ttsQuietEnabled, ttsQuietStartMin, ttsQuietEndMin }
+    const cfg = { ttsQuietEnabled, ttsQuietStartMin, ttsQuietEndMin, ttsQuietDays }
     let timer: ReturnType<typeof setTimeout> | null = null
     const measure = () => {
       if (timer !== null) clearTimeout(timer)
@@ -45,7 +45,7 @@ export function useSpeechQuietHours(s: SpeechQuietSettings, applies: boolean): b
       if (interval !== null) clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [ttsQuietEnabled, ttsQuietStartMin, ttsQuietEndMin])
+  }, [ttsQuietEnabled, ttsQuietStartMin, ttsQuietEndMin, ttsQuietDays])
 
   return quiet && applies
 }

@@ -35,10 +35,10 @@ import type { AppSettings } from './useSettings'
 /** 時報が読む設定。`useTimeSignal` へは設定の丸ごとを渡す（読むのはこれだけ）。 */
 type TimeSignalSettings = Pick<AppSettings,
   | 'timeSignalEnabled' | 'timeSignalIntervalMin' | 'timeSignalSound' | 'timeSignalOrder' | 'timeSignalPhrase'
-  | 'timeSignalClock' | 'timeSignalQuietEnabled' | 'timeSignalQuietStartMin' | 'timeSignalQuietEndMin'
+  | 'timeSignalClock' | 'timeSignalQuietEnabled' | 'timeSignalQuietStartMin' | 'timeSignalQuietEndMin' | 'timeSignalQuietDays'
   | 'timeSignalWhileSpeaking' | 'timeSignalVolume' | 'timeSignalSpeakerId'
   | 'soundVolume' | 'ttsEnabled' | 'ttsVoice' | 'voicevoxSpeakerId'
-  | 'ttsQuietEnabled' | 'ttsQuietStartMin' | 'ttsQuietEndMin'>
+  | 'ttsQuietEnabled' | 'ttsQuietStartMin' | 'ttsQuietEndMin' | 'ttsQuietDays'>
 
 /** 時計を見る間隔（ms）。境の支度はこの刻みで始まるので、{@link TIME_SIGNAL_PREPARE_MS} より十分短く取る */
 const TICK_MS = 1000
@@ -159,7 +159,7 @@ function settingsKey(s: TimeSignalSettings, voicevoxUrl: string, locale: Locale,
     s.timeSignalIntervalMin, s.timeSignalQuietEnabled, s.timeSignalQuietStartMin, s.timeSignalQuietEndMin,
     s.timeSignalSound, s.timeSignalOrder, s.timeSignalPhrase, s.timeSignalClock, s.timeSignalWhileSpeaking,
     s.timeSignalVolume, s.timeSignalSpeakerId, s.soundVolume, s.ttsEnabled, s.ttsVoice, s.voicevoxSpeakerId, voicevoxUrl, locale,
-    s.ttsQuietEnabled, s.ttsQuietStartMin, s.ttsQuietEndMin, speechQuietApplies,
+    s.ttsQuietEnabled, s.ttsQuietStartMin, s.ttsQuietEndMin, s.ttsQuietDays, s.timeSignalQuietDays, speechQuietApplies,
   ])
 }
 
@@ -219,7 +219,7 @@ export function useTimeSignal(settings: TimeSignalSettings, voicevoxUrl: string,
     const prepare = (at: number): void => {
       const { settings: s, voicevoxUrl: url, locale, speechQuietApplies: quietApplies } = latest.current
       doneAt = at
-      if (s.timeSignalQuietEnabled && isInQuietHours(at, s.timeSignalQuietStartMin, s.timeSignalQuietEndMin)) {
+      if (s.timeSignalQuietEnabled && isInQuietHours(at, s.timeSignalQuietStartMin, s.timeSignalQuietEndMin, s.timeSignalQuietDays)) {
         log.debug(`[timeSignal] ${fmt(at)} は鳴らさない時間帯のため飛ばす`)
         return
       }
@@ -400,7 +400,7 @@ export function useTimeSignal(settings: TimeSignalSettings, voicevoxUrl: string,
       if (lastTickAt !== null && lastTickPerf !== null && now > lastTickAt && perfNow - lastTickPerf > MISSED_TICK_GAP_MS) {
         const missed = nextSignalAt(lastTickAt, s.timeSignalIntervalMin)
         if (missed <= now && missed !== doneAt && (plan === null || plan.at !== missed)
-          && !(s.timeSignalQuietEnabled && isInQuietHours(missed, s.timeSignalQuietStartMin, s.timeSignalQuietEndMin))) {
+          && !(s.timeSignalQuietEnabled && isInQuietHours(missed, s.timeSignalQuietStartMin, s.timeSignalQuietEndMin, s.timeSignalQuietDays))) {
           warnMissed(() => log.warn(`[timeSignal] ${fmt(missed)} の時報を鳴らせなかった（時計の確認が ${Math.round((perfNow - lastTickPerf!) / 1000)} 秒止まっていた。タブが裏に回っていた可能性）`))
         }
       }

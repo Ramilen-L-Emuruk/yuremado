@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   TIME_SIGNAL_SOUND_SHAPE, TIME_SIGNAL_SPEECH_GAP_SEC,
-  isInQuietHours, minuteToTimeValue, nextSignalAt, speechStartOffsetSec, japaneseClockText, timeSignalSpeechText, timeValueToMinute,
+  ALL_WEEKDAYS, ensureWeekdayMask, isInQuietHours, minuteToTimeValue, nextSignalAt, speechStartOffsetSec, japaneseClockText, timeSignalSpeechText, timeValueToMinute,
 } from './timeSignal'
 import { jaSpeech } from '../i18n/speechWords'
 
@@ -31,21 +31,51 @@ describe('nextSignalAt', () => {
 describe('isInQuietHours', () => {
   const start = 22 * 60
   const end = 7 * 60
+  const all = ALL_WEEKDAYS
   it('日をまたぐ時間帯: 始まりは含み、終わりは含まない', () => {
-    expect(isInQuietHours(at(22, 0), start, end)).toBe(true)
-    expect(isInQuietHours(at(3, 0), start, end)).toBe(true)
-    expect(isInQuietHours(at(6, 59), start, end)).toBe(true)
-    expect(isInQuietHours(at(7, 0), start, end)).toBe(false)
-    expect(isInQuietHours(at(21, 59), start, end)).toBe(false)
+    expect(isInQuietHours(at(22, 0), start, end, all)).toBe(true)
+    expect(isInQuietHours(at(3, 0), start, end, all)).toBe(true)
+    expect(isInQuietHours(at(6, 59), start, end, all)).toBe(true)
+    expect(isInQuietHours(at(7, 0), start, end, all)).toBe(false)
+    expect(isInQuietHours(at(21, 59), start, end, all)).toBe(false)
   })
   it('日をまたがない時間帯', () => {
-    expect(isInQuietHours(at(12, 30), 12 * 60, 13 * 60)).toBe(true)
-    expect(isInQuietHours(at(13, 0), 12 * 60, 13 * 60)).toBe(false)
-    expect(isInQuietHours(at(11, 59), 12 * 60, 13 * 60)).toBe(false)
+    expect(isInQuietHours(at(12, 30), 12 * 60, 13 * 60, all)).toBe(true)
+    expect(isInQuietHours(at(13, 0), 12 * 60, 13 * 60, all)).toBe(false)
+    expect(isInQuietHours(at(11, 59), 12 * 60, 13 * 60, all)).toBe(false)
   })
   it('始まりと終わりが同じなら空（いつでも鳴らす）', () => {
-    expect(isInQuietHours(at(8, 0), 8 * 60, 8 * 60)).toBe(false)
-    expect(isInQuietHours(at(20, 0), 8 * 60, 8 * 60)).toBe(false)
+    expect(isInQuietHours(at(8, 0), 8 * 60, 8 * 60, all)).toBe(false)
+    expect(isInQuietHours(at(20, 0), 8 * 60, 8 * 60, all)).toBe(false)
+  })
+
+  // 2026-11-04 は水曜（getDay 3）。木曜 = 4
+  const wed = 1 << 3
+  const thu = (h: number, m: number) => new Date(2026, 10, 5, h, m).getTime()
+  it('正: 日をまたぐ時間帯は始まりの曜日で数える（水曜を選ぶと、水曜 22:00〜木曜 7:00）', () => {
+    expect(isInQuietHours(at(23, 0), start, end, wed)).toBe(true)
+    expect(isInQuietHours(thu(3, 0), start, end, wed)).toBe(true)
+  })
+  it('対照: 選んだ曜日の朝（前の晩の続き）と、選んでいない曜日の夜は時間帯の外', () => {
+    // 水曜 3:00 は火曜の晩の続き。火曜は選んでいない
+    expect(isInQuietHours(at(3, 0), start, end, wed)).toBe(false)
+    expect(isInQuietHours(thu(23, 0), start, end, wed)).toBe(false)
+  })
+  it('安全弁: 日をまたがない時間帯はその日の曜日だけで見る・どの曜日も選ばなければ空', () => {
+    expect(isInQuietHours(at(12, 30), 12 * 60, 13 * 60, wed)).toBe(true)
+    expect(isInQuietHours(thu(12, 30), 12 * 60, 13 * 60, wed)).toBe(false)
+    expect(isInQuietHours(at(23, 0), start, end, 0)).toBe(false)
+  })
+})
+
+describe('ensureWeekdayMask', () => {
+  it('7 ビットに収まる整数はそのまま・読めない値はすべての曜日', () => {
+    expect(ensureWeekdayMask(0)).toBe(0)
+    expect(ensureWeekdayMask(0b0111110)).toBe(0b0111110)
+    expect(ensureWeekdayMask(undefined)).toBe(ALL_WEEKDAYS)
+    expect(ensureWeekdayMask(128)).toBe(ALL_WEEKDAYS)
+    expect(ensureWeekdayMask(1.5)).toBe(ALL_WEEKDAYS)
+    expect(ensureWeekdayMask('3')).toBe(ALL_WEEKDAYS)
   })
 })
 
