@@ -1801,8 +1801,9 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
         )}
       </div>
 
-      {/* 上の余白はバナーの包みの下の余白が持つ（→ 上のバナーの説明） */}
-      <div className="px-2 pb-2 flex flex-col gap-2 roomy:px-3 roomy:pb-3 roomy:gap-3">
+      {/* 上の余白はバナーの包みの下の余白が持つ（→ 上のバナーの説明）。左右はバナーと同じ `--qk-pad`
+          （上のバナーと下の等級の枠の幅をそろえる。2026-12-20 ユーザー選択「下を上に合わせる (Recommended)」） */}
+      <div className="pb-2 flex flex-col gap-2 roomy:pb-3 roomy:gap-3" style={{ paddingLeft: 'var(--qk-pad)', paddingRight: 'var(--qk-pad)' }}>
       {active.map(t => {
         const observations = t.observations ?? []
         // この報で解除された区域。解除カードに並べ、その区域の観測点もカードの区域の下へ置く
