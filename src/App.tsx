@@ -121,7 +121,7 @@ import {
   toggleAnalysisOverlay, syncAnalysisOverlay, closeAnalysisOverlay,
   openDistributionOverlay, openLpgmOverlay,
   closeLpgmOverlay, closeEewLpgmOverlay, closeUnreceivedOverlay, closeUnreceivedOverlayFor,
-  closeDistributionOverlayOnQuakeReport,
+  closeOverlayOnQuakeReport,
   decideUnreceivedSpeechOpen, shouldCloseOverlayOnSelection, type UnreceivedOpenResult,
   quakeOverlayChangeLog,
 } from './utils/quakeOverlay'
@@ -925,16 +925,16 @@ export function App() {
   }, [selectQuake])
 
   /**
-   * その地震の電文を受けたとき、開いている震度分布モードを閉じる
-   * （判定と理由は `closeDistributionOverlayOnQuakeReport`）。
+   * その地震の地震情報を受けたとき、開いている震度分布モードと地震カードから開いた長周期を閉じる
+   * （判定と理由は `closeOverlayOnQuakeReport`）。
    *
    * **`selectQuake` の後に呼ぶ。** 別の地震へ移ったときは選択の側が先に閉じており、ここは
    * 「同じ地震の続報でも閉じる」ぶんを受け持つ。
    */
-  const closeDistributionOnQuakeReport = useCallback((eventKey: string) => {
+  const closeOverlayOnQuakeReportFor = useCallback((eventKey: string, eventId: string | null) => {
     // 閉じる要求は開いていなくても届くが、**記録は `applyQuakeOverlay` が実際に動いた
     // ときだけ出す**ので、画面が動いていない回は並ばない。
-    applyQuakeOverlay(prev => closeDistributionOverlayOnQuakeReport(prev, eventKey), 'その地震の電文を受信')
+    applyQuakeOverlay(prev => closeOverlayOnQuakeReport(prev, eventKey, eventId), 'その地震の電文を受信')
   }, [])
 
   // EEW の受信による realtime タブ移動。
@@ -1105,7 +1105,7 @@ export function App() {
     borrowedHypocenterFollow, eewSpeakingCard, quakeSpeakingCard,
     expandPanelForSpecialInfo,
     selectQuake, openLpgmFromQuake, openEstimatedIntensity,
-    closeDistributionOnQuakeReport,
+    closeOverlayOnQuakeReport: closeOverlayOnQuakeReportFor,
   })
 
   // 通信を起こす側へ渡す APIキーは、入力が落ち着くまで待つ。設定欄は 1 文字ごとに保存するため、

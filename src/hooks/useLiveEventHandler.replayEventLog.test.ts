@@ -165,7 +165,7 @@ function setup() {
     quakeSpeakingCard: null,
     expandPanelForSpecialInfo: vi.fn(),
     selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(() => false),
-    closeDistributionOnQuakeReport: vi.fn(),
+    closeOverlayOnQuakeReport: vi.fn(),
   }))
   const handle = (...args: Parameters<typeof result.current.handleLiveEvent>) => {
     act(() => { result.current.handleLiveEvent(...args) })

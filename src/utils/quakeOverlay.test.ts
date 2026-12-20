@@ -4,7 +4,7 @@ import {
   openDistributionOverlay, openLpgmOverlay,
   quakeOverlayChangeLog,
   closeLpgmOverlay, closeEewLpgmOverlay, closeUnreceivedOverlay, closeUnreceivedOverlayFor,
-  closeDistributionOverlayOnQuakeReport,
+  closeOverlayOnQuakeReport,
   decideUnreceivedSpeechOpen, shouldCloseOverlayOnSelection,
   toggleAnalysisOverlay, syncAnalysisOverlay, closeAnalysisOverlay,
 } from './quakeOverlay'
@@ -195,32 +195,54 @@ describe('追加表示を閉じるのは別の地震へ移るときだけ', () =
   })
 })
 
-describe('震度分布モードは、その地震の電文を受けたら閉じる', () => {
+describe('震度分布モードと地震カードの長周期は、その地震の地震情報を受けたら閉じる', () => {
   // 正: 同じ地震の続報でも閉じる（症状: 分布を開いたまま震度情報の続報が届いても分布の面が
   // 出たままで、区域塗りも観測点ドットも出ないため、どこの震度が変わったのか地図に現れない）
-  it('同じ地震の電文なら閉じる', () => {
-    expect(closeDistributionOverlayOnQuakeReport(distribution('k1'), 'k1')).toBeNull()
+  it('同じ地震の電文なら分布を閉じる', () => {
+    expect(closeOverlayOnQuakeReport(distribution('k1'), 'k1', '20240101160010')).toBeNull()
+  })
+
+  // 正: 長周期も同じ（症状: 長周期の受信で自動で開いたまま震源・震度情報の続報が届き、
+  // 読み上げは続報を伝えるのに地図とカードは長周期のままで、増えた観測点が出なかった）。
+  // 以前は「長周期は発表値を隠していない」として閉じなかった（意図して覆した）
+  it('同じ地震の電文なら地震カードの長周期も閉じる', () => {
+    expect(closeOverlayOnQuakeReport(lpgm('20261218215508'), 'k1', '20261218215508')).toBeNull()
   })
 
   // 対照: 別の地震の電文では触らない（そちらは選択が移った時点で
   // `shouldCloseOverlayOnSelection` が閉じる。ここが二重に効くと、呼ぶ順序で結果が変わる）
-  it('別の地震の電文では閉じない', () => {
-    expect(closeDistributionOverlayOnQuakeReport(distribution('k1'), 'k2')).toEqual(distribution('k1'))
+  it('別の地震の電文では分布を閉じない', () => {
+    expect(closeOverlayOnQuakeReport(distribution('k1'), 'k2', '20240101160010')).toEqual(distribution('k1'))
   })
 
-  // 安全弁: 長周期と未入電は巻き込まない。閉じる理由は「分布モードが発表値を隠している」
-  // ことなので、発表値を隠していない表示には当たらない
-  it('長周期は閉じない', () => {
-    expect(closeDistributionOverlayOnQuakeReport(lpgm('20240101160010'), 'k1'))
-      .toEqual(lpgm('20240101160010'))
+  it('別の地震の電文では長周期を閉じない', () => {
+    expect(closeOverlayOnQuakeReport(lpgm('20261218215508'), 'k1', '20240101160010'))
+      .toEqual(lpgm('20261218215508'))
+  })
+
+  // 対照: EventID が読めない電文では長周期を照合できないので閉じない（別の地震の長周期を巻き込まない）
+  it('EventID が読めない電文では長周期を閉じない', () => {
+    expect(closeOverlayOnQuakeReport(lpgm('20261218215508'), 'k1', null)).toEqual(lpgm('20261218215508'))
+  })
+
+  // 安全弁: EEW カードから開いた予想長周期・未入電・解析の重ねは巻き込まない
+  // （2026-12-20 ユーザー選択「長周期だけ閉じる」「今のまま」）
+  it('EEW カードから開いた長周期は閉じない', () => {
+    expect(closeOverlayOnQuakeReport(lpgm('20261218215508', 'eew'), 'k1', '20261218215508'))
+      .toEqual(lpgm('20261218215508', 'eew'))
   })
 
   it('未入電の一覧は閉じない', () => {
-    expect(closeDistributionOverlayOnQuakeReport(unreceived('k1'), 'k1')).toEqual(unreceived('k1'))
+    expect(closeOverlayOnQuakeReport(unreceived('k1'), 'k1', '20240101160010')).toEqual(unreceived('k1'))
+  })
+
+  it('解析の重ねは閉じない', () => {
+    const analysis: QuakeOverlay = { kind: 'analysis', layer: 'mmi', eventKey: 'k1', url: 'u' }
+    expect(closeOverlayOnQuakeReport(analysis, 'k1', '20240101160010')).toBe(analysis)
   })
 
   it('何も開いていないなら何も起きない', () => {
-    expect(closeDistributionOverlayOnQuakeReport(null, 'k1')).toBeNull()
+    expect(closeOverlayOnQuakeReport(null, 'k1', '20240101160010')).toBeNull()
   })
 })
 

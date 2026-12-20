@@ -204,7 +204,7 @@ function setup(displayed: JMATsunami[] = []) {
     setActiveTabRealtimeUrgent: vi.fn(), followSpeechTab: vi.fn(), preSpeechTab: vi.fn(() => true),
     quakeSpeakingCard: null,
     expandPanelForSpecialInfo: vi.fn(),
-    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeDistributionOnQuakeReport: vi.fn(),
+    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeOverlayOnQuakeReport: vi.fn(),
   }))
   return (event: Parameters<typeof result.current.handleLiveEvent>[0]) => {
     act(() => { result.current.handleLiveEvent(event) })
@@ -233,7 +233,7 @@ function setupFull(displayed: JMATsunami[] = []) {
     setActiveTabRealtimeUrgent: vi.fn(), followSpeechTab: vi.fn(), preSpeechTab: vi.fn(() => true),
     quakeSpeakingCard: null,
     expandPanelForSpecialInfo: vi.fn(),
-    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeDistributionOnQuakeReport: vi.fn(),
+    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeOverlayOnQuakeReport: vi.fn(),
   }))
   return {
     handleLiveEvent: (event: Parameters<typeof result.current.handleLiveEvent>[0]) => {

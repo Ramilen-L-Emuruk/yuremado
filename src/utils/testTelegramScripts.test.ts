@@ -42,6 +42,12 @@ function quakesOf(built: BuiltTestTelegram[]): JMAQuake[] {
   return payloads(built).flatMap(p => (p.kind === 'event' && p.event.kind === 'quake' ? [p.event] : []))
 }
 
+/** 台本の最後の地震情報（地震テストでは報番号 2）。 */
+function lastQuakeOf(built: BuiltTestTelegram[]): JMAQuake {
+  const quakes = quakesOf(built)
+  return quakes[quakes.length - 1]!
+}
+
 function lpgmsOf(built: BuiltTestTelegram[]): JMALpgm[] {
   return payloads(built).flatMap(p => (p.kind === 'lpgm' ? [p.data] : []))
 }
@@ -110,8 +116,24 @@ describe('台本はどれも置いてある電文から組める', () => {
 })
 
 describe('地震テスト', () => {
+  // 正: 実配信と同じく、報番号 1 → 長周期 → 報番号 2 の順で流し、報番号 2 は長周期より後に届く
+  // （長周期の表示が続報で閉じることを実機で見るため。→ `closeOverlayOnQuakeReport`）
+  it('報番号 1・長周期・報番号 2 の順で、報番号 2 だけ後から流す', async () => {
+    const built = await build(scripts.EARTHQUAKE)
+    expect(scripts.EARTHQUAKE.steps.map(s => s.headType)).toEqual(['VXSE53', 'VXSE62', 'VXSE53'])
+    expect(scripts.EARTHQUAKE.steps.map(s => s.atMs)).toEqual([0, 0, scripts.EARTHQUAKE_FOLLOW_UP_DELAY_MS])
+    expect(quakesOf(built).map(q => q.reportSerial)).toEqual([1, 2])
+    // 基準は最後の報（報番号 2）。その発表時刻が「いま」で、ほかの報（長周期も）はそれより前
+    const times = [...quakesOf(built).map(q => Date.parse(q.time)), ...lpgmsOf(built).map(l => Date.parse(l.time))]
+    expect(Date.parse(lastQuakeOf(built).time)).toBe(NOW.getTime())
+    for (const t of times) expect(t).toBeLessThanOrEqual(NOW.getTime())
+    // 安全弁: どの報も同じ地震（長周期の照合は EventID。ずれると続報で閉じない）
+    const ids = new Set([...quakesOf(built).map(q => extractQuakeEventId(q)), ...lpgmsOf(built).map(l => l.eventId)])
+    expect(ids.size).toBe(1)
+  })
+
   it('能登本震の報番号 2 を、DMDATA 経路の形で流す', async () => {
-    const [quake] = quakesOf(await build(scripts.EARTHQUAKE))
+    const quake = lastQuakeOf(await build(scripts.EARTHQUAKE))
     expect(quake.issue.type).toBe('震源・震度情報')
     expect(quake.earthquake.hypocenter.magnitude).toBe(7.6)
     expect(quake.earthquake.maxScale).toBe(70)
@@ -125,7 +147,7 @@ describe('地震テスト', () => {
   // 能登本震の報は固定付加文 0211 を持つ。読み上げは括弧書きを除き、画面の原文は全文のまま
   // （2026-11-05 ユーザー選択「読み上げだけ「津波警報等を発表中です。」 (Recommended)」）。
   it('津波の一文は「津波警報等を発表中です。」と読み、原文は全文のまま', async () => {
-    const [quake] = quakesOf(await build(scripts.EARTHQUAKE))
+    const quake = lastQuakeOf(await build(scripts.EARTHQUAKE))
     expect(quake.earthquake.domesticTsunamiCode).toBe('0211')
     const text = joinSegments(earthquakeToSegments(quake, { intensityLevels: 0, maxRegions: 0, alwaysReadScale: -1, alwaysReadLpgmClass: -1, regionTolerance: 0 }, true, createQuakeSpokenState()))
     expect(text).toContain('津波警報等を発表中です。')
@@ -134,7 +156,7 @@ describe('地震テスト', () => {
   })
 
   it('実電文が持つ項目がそのまま入る（震央補助表現・気象庁以外の印・付加文 2 種）', async () => {
-    const [quake] = quakesOf(await build(scripts.EARTHQUAKE))
+    const quake = lastQuakeOf(await build(scripts.EARTHQUAKE))
     expect(quake.earthquake.hypocenter.nameFromMark).toBe('輪島の東北東３０ｋｍ付近')
     expect(quake.points.some(p => p.nonJma)).toBe(true)
     expect(quake.varCommentText).toContain('震源要素を訂正します。')
@@ -174,7 +196,7 @@ describe('地震テスト', () => {
 describe('訓練報テスト', () => {
   it('運用種別だけが「訓練」になる（中身は地震テストと同じ）', async () => {
     const [training] = quakesOf(await build(scripts.TRAINING_QUAKE))
-    const [normal] = quakesOf(await build(scripts.EARTHQUAKE))
+    const normal = lastQuakeOf(await build(scripts.EARTHQUAKE))
     expect(training.operationStatus).toBe('訓練')
     expect(normal.operationStatus).toBeUndefined()
     expect(training.points.length).toBe(normal.points.length)
@@ -334,9 +356,9 @@ describe('未入電テスト・5弱以上テスト', () => {
     expect(quake.points.filter(p => p.unreceived).length).toBe(60)
   })
 
-  // 対照: 地震テスト（能登本震）には市町村の未入電が無い
+  // 対照: 地震テスト（能登本震の報番号 2）には市町村の未入電が無い
   it('地震テストには市町村の未入電が無い', async () => {
-    const [quake] = quakesOf(await build(scripts.EARTHQUAKE))
+    const quake = lastQuakeOf(await build(scripts.EARTHQUAKE))
     expect((quake.cities ?? []).some(c => c.hasUnreceived || c.unreceived)).toBe(false)
   })
 
