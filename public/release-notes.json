@@ -1,6 +1,74 @@
 {
   "versions": [
     {
+      "version": "7.4.0",
+      "date": "2026-12-20",
+      "added": [
+        {
+          "text": "読み込んだ地震波形の再生で、画面下部の波形を読み込んだ観測点の波形で表示する機能を追加",
+          "variant": "both",
+          "translations": {
+            "en": "Added showing the waveforms of loaded stations in the waveform chart at the bottom of the screen during playback of loaded seismic waveforms",
+            "zh-Hans": "新增在回放已读取的地震波形时，于画面下方的波形图显示已读取观测点波形的功能",
+            "zh-Hant": "新增在重播已載入的地震波形時，於畫面下方的波形圖顯示已載入觀測點波形的功能",
+            "ko": "불러온 지진 파형 재생 시 화면 아래쪽 파형에 불러온 관측점의 파형을 표시하는 기능 추가",
+            "pt-BR": "Adicionada a exibição das formas de onda das estações carregadas no gráfico de ondas na parte inferior da tela durante a reprodução de formas de onda sísmicas carregadas",
+            "es": "Se añadió la visualización de las formas de onda de las estaciones cargadas en el gráfico de ondas de la parte inferior de la pantalla durante la reproducción de formas de onda sísmicas cargadas"
+          }
+        },
+        {
+          "text": "津波情報タブの「気象庁からの補足」を、地震カードと同じ表示に改善",
+          "variant": "both",
+          "translations": {
+            "en": "Improved Notes from JMA on the Tsunami Information tab to appear the same way as on earthquake cards",
+            "zh-Hans": "改善海啸信息标签页的「日本气象厅补充说明」，使其与地震卡片的显示方式相同",
+            "zh-Hant": "改善海嘯訊息分頁的「日本氣象局補充說明」，使其與地震卡片的顯示方式相同",
+            "ko": "지진해일 정보 탭의 '기상청 보충 정보'를 지진 카드와 같은 표시로 개선",
+            "pt-BR": "Melhoradas as Notas da JMA na aba Informação sobre tsunami para aparecerem da mesma forma que nos cartões de terremoto",
+            "es": "Se mejoraron las Notas de la JMA de la pestaña Información del tsunami para que aparezcan igual que en las tarjetas de terremoto"
+          }
+        }
+      ],
+      "fixed": [
+        {
+          "text": "長周期地震動の表示が同じ地震の続報で閉じず、震度が表示されない不具合を修正",
+          "variant": "both",
+          "translations": {
+            "en": "Fixed an issue where the Long-period ground motion display did not close on a later report for the same earthquake and the intensities were not shown",
+            "zh-Hans": "修复长周期地震动的显示在同一地震的后续报告中未关闭、烈度未显示的问题",
+            "zh-Hant": "修正長週期地震動的顯示在同一地震的後續報告中未關閉、震度未顯示的問題",
+            "ko": "장주기 지진동 표시가 같은 지진의 후속 보고에서 닫히지 않아 진도가 표시되지 않는 문제 수정",
+            "pt-BR": "Corrigido um problema em que a exibição de Movimento sísmico de longo período não se fechava com um relatório posterior do mesmo terremoto e as intensidades não eram exibidas",
+            "es": "Se corrigió un error por el que la visualización de Movimiento sísmico de período largo no se cerraba con un informe posterior del mismo terremoto y no se mostraban las intensidades"
+          }
+        },
+        {
+          "text": "津波情報タブで、見出しや枠がずれて見える不具合を修正",
+          "variant": "both",
+          "translations": {
+            "en": "Fixed an issue where headings and frames looked misaligned on the Tsunami Information tab",
+            "zh-Hans": "修复海啸信息标签页中标题和边框看起来错位的问题",
+            "zh-Hant": "修正海嘯訊息分頁中標題和邊框看起來錯位的問題",
+            "ko": "지진해일 정보 탭에서 제목과 테두리가 어긋나 보이는 문제 수정",
+            "pt-BR": "Corrigido um problema em que títulos e molduras pareciam desalinhados na aba Informação sobre tsunami",
+            "es": "Se corrigió un error por el que los encabezados y los marcos se veían desalineados en la pestaña Información del tsunami"
+          }
+        },
+        {
+          "text": "読み込んだ地震波形の再生で、揺れ検知が止まる・関東より西で検知されない不具合を修正",
+          "variant": "both",
+          "translations": {
+            "en": "Fixed an issue where Shaking detected stopped working, or did not detect shaking west of Kanto, during playback of loaded seismic waveforms",
+            "zh-Hans": "修复回放已读取的地震波形时，摇晃检测停止或关东以西无法检测的问题",
+            "zh-Hant": "修正重播已載入的地震波形時，搖晃偵測停止或關東以西無法偵測的問題",
+            "ko": "불러온 지진 파형 재생 시 흔들림 감지가 멈추거나 간토 서쪽에서 감지되지 않는 문제 수정",
+            "pt-BR": "Corrigido um problema em que o Tremor detectado parava ou não detectava a oeste de Kanto durante a reprodução de formas de onda sísmicas carregadas",
+            "es": "Se corrigió un error por el que el Movimiento detectado se detenía o no detectaba al oeste de Kanto durante la reproducción de formas de onda sísmicas cargadas"
+          }
+        }
+      ]
+    },
+    {
       "version": "7.3.0",
       "date": "2026-12-19",
       "added": [
