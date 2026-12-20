@@ -7,6 +7,7 @@ import { readableTextColor, liftForContrast } from '../../utils/contrast'
 import { estimatedIntensityAvailability, estimatedMarkMismatchNote } from '../../utils/estimatedIntensity'
 import { telegramTextSubject, quakeTelegramTextTarget } from '../../utils/ttsFollow'
 import { jmaCommentGroups, type JmaCommentGroup } from '../../utils/jmaCommentGroups'
+import { JmaNotesFold as SharedJmaNotesFold } from '../JmaNotesFold'
 import { domesticTsunamiCardForecastText, warnIfDomesticTsunamiSentenceMissing } from '../../utils/domesticTsunamiComment'
 import { useAutoOpenWhileSpeakingIn } from '../../hooks/useAutoOpenWhileSpeaking'
 import { scrollParentOf } from '../../hooks/useFollowScroll'
@@ -662,7 +663,7 @@ interface Props {
  * 種類が 2 つ以上あるときだけ中身で呼ぶ見出しを付ける。`extra` は中身の末尾に足すもの（長周期の
  * 詳細ページへのリンク）。
  *
- * 開閉は `<div role="button">` で作る（震度一覧の行と同じ作法）。押してもカードの選択は変えない。
+ * 開閉と見た目は津波タブと共有の部品（→ `components/JmaNotesFold.tsx`）。ここでは付加文の種類を見出しの語へ引くだけ。
  */
 function JmaNotesFold({ open, onToggle, groups, showHeadings, extra }: {
   open: boolean
@@ -672,31 +673,13 @@ function JmaNotesFold({ open, onToggle, groups, showHeadings, extra }: {
   extra?: React.ReactNode
 }) {
   const q = useMessages().quake
-  // 見出しと中身の間は中身の側の上の余白で取る（親の gap にすると、縮み終えた瞬間にその分だけ下が詰まる）
   return (
-    <div className="flex flex-col">
-      <div
-        role="button"
-        tabIndex={0}
-        aria-expanded={open}
-        onClick={(e) => { e.stopPropagation(); onToggle() }}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); e.preventDefault(); onToggle() } }}
-        className="cursor-pointer rounded bg-panel px-2.5 py-1.5 text-secondary hover:text-white"
-        style={{ fontSize: 'var(--qk-fs)' }}
-      >
-        {q.jmaNotes} <DisclosureCaret open={open} />
-      </div>
-      <Reveal open={open} data-jma-notes="" className="mt-1.5 flex w-full flex-col gap-2 rounded-lg bg-panel px-3 py-2 text-xs leading-relaxed text-secondary roomy:text-sm">{() => (<>
-          {groups.map(g => (
-            <div key={g.kind} className="flex flex-col gap-0.5">
-              {showHeadings && <div data-jma-heading="" className="font-semibold text-[#cfd6dd]">{q.jmaNoteHeading[g.kind]}</div>}
-              {/* 自由付加文は全角空白で桁を揃えた表が入るので、行の中の空白を保つ */}
-              {g.lines.map((line, i) => <div key={i} data-jma-line="" style={{ whiteSpace: 'pre-wrap' }}>{line}</div>)}
-            </div>
-          ))}
-          {extra}
-        </>)}</Reveal>
-    </div>
+    <SharedJmaNotesFold
+      open={open}
+      onToggle={onToggle}
+      groups={groups.map(g => ({ key: g.kind, heading: showHeadings ? q.jmaNoteHeading[g.kind] : undefined, lines: g.lines }))}
+      extra={extra}
+    />
   )
 }
 

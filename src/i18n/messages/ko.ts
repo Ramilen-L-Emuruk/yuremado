@@ -150,7 +150,6 @@ export const ko: Messages = {
     gradeChangedFrom: (l, raised) => (raised ? `${l}에서 상향` : `${l}에서 변경`),
     liftedHeader: '해제',
     gradeLifted: (g) => (g ? `${g} 해제` : '해제'),
-    notesFromJma: '기상청 보충 정보',
     earthquakeLink: '▶ 지진 정보',
     offshoreObservations: '앞바다 관측',
     coastalEstimates: '연안 추정(기상청 발표)',

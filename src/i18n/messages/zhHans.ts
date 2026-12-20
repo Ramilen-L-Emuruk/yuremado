@@ -140,7 +140,6 @@ export const zhHans: Messages = {
     gradeChangedFrom: (l, raised) => (raised ? `由${l}升级` : `由${l}变更`),
     liftedHeader: '解除',
     gradeLifted: (g) => (g ? `${g}解除` : '解除'),
-    notesFromJma: '日本气象厅补充说明',
     earthquakeLink: '▶ 地震信息',
     offshoreObservations: '近海观测',
     coastalEstimates: '沿岸推测（日本气象厅发布）',
