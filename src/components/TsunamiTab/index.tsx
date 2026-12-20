@@ -180,13 +180,17 @@ function districtMatchesArea(district: { code?: string; name?: string }, area: T
  * 高さの区切りが無い組（予想の高さを持たない区域）は等級名だけを出す。
  * **その高さの区域に予想波高の印が付いていれば、高さの文字にその色を当てる**（どの区域かは
  * 区域の行の縦線が示す。2026-10-24 ユーザー選択「見出し＋行の縦線 (Recommended)」）。
+ *
+ * **カードの上の枠線は見出しが持つ**（カード自身は左右と下だけ）。カードの上端に枠線があると、巻けば帯の裏へ流れ、
+ * 貼りついた見出しの上が開いて左右の線だけが帯に刺さって見える。見出しが持てば、貼りついても閉じた枠のまま。
+ * 高さの組の途中の見出しにも同じ線が入る（2026-12-20 ユーザー選択「この案で進める (Recommended)」「いつも引く (Recommended)」）。
  */
 function TsunamiGradeHeader({ gradeLabel, heightLabel, style, markColor, anchorRef }: { gradeLabel: string; heightLabel: string | undefined; style: GradeStyle; markColor: string | undefined; anchorRef: (el: HTMLDivElement | null) => void }) {
   const tm = useMessages().tsunami
   return (
     <div ref={anchorRef} data-grade-header=""
       className="sticky z-[5] flex items-baseline gap-2.5 flex-wrap"
-      style={{ top: 'var(--ts-stick-top, 0px)', padding: '4px var(--qk-pad)', backgroundColor: style.headerBg, borderBottom: `1px solid ${style.cardBorder}55` }}>
+      style={{ top: 'var(--ts-stick-top, 0px)', padding: '4px var(--qk-pad)', backgroundColor: style.headerBg, borderTop: `2px solid ${style.cardBorder}`, borderBottom: `1px solid ${style.cardBorder}55` }}>
       <span data-grade-label="" className="font-extrabold" style={{ fontSize: 'var(--qk-fs)', color: style.headerColor }}>{gradeLabel}</span>
       {heightLabel && (
         <span className="font-black leading-none" style={{ fontSize: 'calc(var(--qk-f) + 6px)', color: markColor ?? style.heightColor }}>
@@ -670,9 +674,10 @@ function TsunamiGradeCard({ grade, label, isFirstOfGrade, areas, observations, o
     // （2 枚目で上書きすると、読み上げが等級を言った時点で後ろのカードへ飛ぶ）。
     // **`overflow-hidden` にしない** —— 隠す箱はスクロールの器になり、中の見出しの貼りつき（`sticky`）が効かなくなる。
     // 角丸の外へはみ出す分は `overflow-clip` で切る（器にならない）。
+    // 上の枠線は先頭の見出しが持つ（→ `TsunamiGradeHeader`。先頭の組は必ず見出しを立てる）。
     <div ref={isFirstOfGrade ? (el => registerSpeechRow?.(speechRowKeys({ kind: 'grade', grade }), el)) : undefined}
       className="bg-card rounded-sm overflow-clip"
-      style={{ border: `2px solid ${style.cardBorder}` }}>
+      style={{ border: `2px solid ${style.cardBorder}`, borderTop: 'none' }}>
       {groups.map((group, gi) => (
         <div key={gi}>
           {(group.heightLabel || gi === 0) && (() => {
@@ -954,6 +959,9 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
   const bannerObserverRef = useRef<ResizeObserver | null>(null)
   const bannerElRef = useRef<HTMLDivElement | null>(null)
   const [bannerHeight, setBannerHeight] = useState(0)
+  // 包みの下の余白（`--ts-banner-gap`）。付加文の面はこの余白を差し引いた位置（バナーの枠の下端）から下へ重ねるので、
+  // 面の寸法の判断にはこれを引いた高さを渡す。貼るか流すかの判定と追従は、貼りつく包み全体（余白込み）の高さで見る。
+  const [bannerGap, setBannerGap] = useState(0)
   // 付加文の入口の行を除いたバナーの高さと、入口の行の高さ（→ `canShowCommentsEntry`）。入口の行の高さは
   // 消えている間も覚えておく —— 判定は「出したときの高さ」で行うので、消えた途端に 0 へ戻すと揺れが戻る。
   const [bannerBaseHeight, setBannerBaseHeight] = useState(0)
@@ -976,6 +984,7 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
         commentsEntryHeightRef.current = entry.getBoundingClientRect().height + (parseFloat(getComputedStyle(entry).marginTop) || 0)
       }
       setBannerHeight(height)
+      setBannerGap(parseFloat(getComputedStyle(el).paddingBottom) || 0)
       setBannerBaseHeight(height - (entry ? commentsEntryHeightRef.current : 0))
       setCommentsEntryHeight(commentsEntryHeightRef.current)
     }
@@ -1022,7 +1031,7 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
   }, [])
   // 面の高さの上限と、そもそも開かせてよいかの判断（→ `overlayHeight.ts`）。
   // **寸法の判断はコンポーネントの外に置く** —— ここに書くとテストで押さえられない。
-  const commentsMaxHeight = commentsOverlayMaxHeight(panelHeight, bannerHeight)
+  const commentsMaxHeight = commentsOverlayMaxHeight(panelHeight, bannerHeight - bannerGap)
   // バナーを大きいまま貼り付けるか、流して巻いたら 1 行の帯を出すか（→ `bannerStickMode`）。
   // **追従と受信時の寄せが視野から引くのは、上に貼りついているものの高さ** —— 大きいまま貼るならバナー、
   // 帯の形なら帯（流しているバナーはスクロールで上へ抜け、代わりに帯が出る）。
@@ -1070,7 +1079,7 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
   // **出す場所が無いときも入口にしない。** パネルを縮めるとバナーだけで埋まり、面は
   // 高さ 0 になる。開くと矢印が ▶→▼ に変わるだけで中身は 1 行も見えず、理由も出ない。
   // 測るのは入口を出したときの高さ（→ `canShowCommentsEntry`。いまの高さで測ると入口の出し入れで揺れ続ける）。
-  const canOpenComments = hasCommentsToShow && canShowCommentsEntry(panelHeight, bannerBaseHeight, commentsEntryHeight)
+  const canOpenComments = hasCommentsToShow && canShowCommentsEntry(panelHeight, bannerBaseHeight - bannerGap, commentsEntryHeight)
 
   const registerRow = useCallback((area: TsunamiArea, isChanged: boolean, isTop: boolean, el: HTMLDivElement | null) => {
     const key = area.code ?? area.name ?? ''
@@ -1569,7 +1578,8 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
   return (
     // 文字と余白は地震タブの 2 組（器自身の幅 520px で切り替える `quake-list`）を使う。
     // 等級の見出しはバナーが貼りついている間だけその下へ貼りつく（`--ts-stick-top`）。
-    <div ref={setContainerRef} className="quake-list h-full overflow-y-auto overflow-x-hidden overscroll-x-none"
+    // `--ts-banner-gap`: バナー（または帯）と区域の一覧・貼りついた等級の見出しの間の隙間。一覧の下の余白・カードの間（8px / 広い画面 12px）と同じ幅。
+    <div ref={setContainerRef} className="quake-list h-full overflow-y-auto overflow-x-hidden overscroll-x-none [--ts-banner-gap:0.5rem] roomy:[--ts-banner-gap:0.75rem]"
       style={{ '--ts-stick-top': `${stickyBannerHeight}px` } as React.CSSProperties}>
      <div className="quake-list-scope">
       {/* 狭い画面などでバナーが見える高さの 4 割を超えるときは、バナーを流し、巻いて上へ抜けたら 1 行の帯を上に出す
@@ -1591,6 +1601,9 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
             className={`flex flex-wrap items-center gap-x-2 cursor-pointer transition-[transform,visibility] duration-150 ease-out motion-reduce:transition-none shadow-[0_3px_8px_rgba(0,0,0,.55)]${bandShown ? '' : ' invisible pointer-events-none'}`}
             style={{
               padding: '6px var(--qk-pad)',
+              // 下端の面の色の縁は、帯と貼りついた等級の見出しの間の隙間（`--ts-banner-gap`）。帯の一部にするので
+              // 高さ（`bandHeight` → `--ts-stick-top`）に含まれ、後ろの行も透けない。
+              borderBottom: 'var(--ts-banner-gap) solid var(--color-panel)',
               background: bannerBand,
               transform: bandShown ? 'translateY(0)' : 'translateY(-110%)',
             }}>
@@ -1604,9 +1617,13 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
       {/* 発令中 / 解除バナー。対応する地震カードがある場合のみクリック可能。
           貼り付けるのはバナーが見える高さの 4 割までのときだけ（→ `bannerStickMode`）。外すときも
           `relative` は残す —— 開いた付加文の面がこの要素を基準に重なる。
-          **貼りつく包みには面の色を敷く** —— 敷かないと、包みの上の余白から巻いた行が透けて見える。 */}
+          **貼りつく包みには面の色を敷く** —— 敷かないと、包みの上の余白から巻いた行が透けて見える。
+          下の余白（`--ts-banner-gap`）は区域の一覧の上の余白を兼ねる（一覧の側は上を空けない）。貼りついている間は
+          これがバナーと等級の見出しの間の隙間になり、高さ（`bannerHeight` → `--ts-stick-top`）に含まれる。貼る・流すの
+          どちらでも同じ値にするのは、貼るかどうかの判定（`bannerStickMode`）がこの高さを見るため —— 片方だけ足すと
+          判定が行き来する。 */}
       <div ref={bannerRef} className={`${bannerMode === 'stick' ? 'sticky top-0 ' : ''}z-10 bg-panel relative`}
-        style={{ padding: 'var(--qk-pad) var(--qk-pad) 0' }}>
+        style={{ padding: 'var(--qk-pad) var(--qk-pad) var(--ts-banner-gap)' }}>
         <div
           role={linkedQuake ? 'button' : undefined}
           tabIndex={linkedQuake ? 0 : undefined}
@@ -1766,7 +1783,8 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
             style={{
               left: 'var(--qk-pad)',
               right: 'var(--qk-pad)',
-              top: '100%',
+              // 包みの下の余白（`--ts-banner-gap`）を差し引き、バナーの枠の下端へ付ける
+              top: 'calc(100% - var(--ts-banner-gap))',
               border: `2px solid ${bannerBand}`,
               borderTop: 'none',
               maxHeight: commentsMaxHeight,
@@ -1783,7 +1801,8 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
         )}
       </div>
 
-      <div className="p-2 flex flex-col gap-2 roomy:p-3 roomy:gap-3">
+      {/* 上の余白はバナーの包みの下の余白が持つ（→ 上のバナーの説明） */}
+      <div className="px-2 pb-2 flex flex-col gap-2 roomy:px-3 roomy:pb-3 roomy:gap-3">
       {active.map(t => {
         const observations = t.observations ?? []
         // この報で解除された区域。解除カードに並べ、その区域の観測点もカードの区域の下へ置く
