@@ -105,19 +105,9 @@ describe('バナーから開く付加文の面', () => {
     expect(container.textContent).toContain(BODY_ONLY)
   })
 
-  // 対照: 番号が 1 つも重ならない別の津波へ入れ替わったら、等級が同じでも閉じる。
-  it('番号の重ならない別の津波へ入れ替わったら閉じる', () => {
-    const { container, rerender } = renderTab([makeTsunami({ eventId: '20260420165000' })])
-    fireEvent.click(screen.getByRole('button'))
-    expect(container.textContent).toContain(BODY_ONLY)
-
-    const other = makeTsunami({ id: 'test-tsunami-9', time: '2026-04-20T18:00:00Z', eventId: '20260420175500' })
-    rerender(<TsunamiTab tsunamiValueMarks={NO_TSUNAMI_VALUE_MARKS} tsunamis={[other]} isVisible />)
-    expect(container.textContent).not.toContain(BODY_ONLY)
-  })
-
-  // 対照: 面は下の区域一覧を覆う。等級が動いた報まで覆い続けると、引き上げや一部解除が目に入らない。
-  it('区域の等級が動いた続報では閉じる', () => {
+  // 正（2026-12-20 ユーザー選択「流し込む (Recommended)」で覆した）: 中身はバナーの中へ流し込み、区域の一覧を覆わない。
+  // 等級が動いた報でも、別の津波へ入れ替わっても閉じず、その報の文に差し替わる。
+  it('区域の等級が動いた続報でも開いたまま', () => {
     const { container, rerender } = renderTab([makeTsunami()])
     fireEvent.click(screen.getByRole('button'))
     expect(container.textContent).toContain(BODY_ONLY)
@@ -128,6 +118,18 @@ describe('バナーから開く付加文の面', () => {
       areas: [{ code: '100', name: '岩手県', grade: 'MajorWarning', immediate: true, maxHeight: { description: '5m', value: 5.0 } }],
     })
     rerender(<TsunamiTab tsunamiValueMarks={NO_TSUNAMI_VALUE_MARKS} tsunamis={[upgraded]} isVisible />)
+    expect(container.textContent).toContain(BODY_ONLY)
+  })
+
+  it('番号の重ならない別の津波へ入れ替わっても開いたまま、その報の文に差し替わる', () => {
+    const { container, rerender } = renderTab([makeTsunami({ eventId: '20260420165000' })])
+    fireEvent.click(screen.getByRole('button'))
+    expect(container.textContent).toContain(BODY_ONLY)
+
+    const otherText = 'ただちに避難してください。\n　\n＜大津波警報＞\n大きな津波が襲い甚大な被害が発生します。'
+    const other = makeTsunami({ id: 'test-tsunami-9', time: '2026-04-20T18:00:00Z', eventId: '20260420175500', warningComments: [{ key: 'VTSE41', text: otherText }] })
+    rerender(<TsunamiTab tsunamiValueMarks={NO_TSUNAMI_VALUE_MARKS} tsunamis={[other]} isVisible />)
+    expect(container.textContent).toContain('大きな津波が襲い甚大な被害が発生します。')
     expect(container.textContent).not.toContain(BODY_ONLY)
   })
 
@@ -151,7 +153,7 @@ describe('バナーから開く付加文の面', () => {
   })
 
   // 正: 区域の一覧に重ねる取消の覆い（z-10）は、一覧の箱（`isolate`）の中に閉じる。閉じないと、DOM で後ろにある覆いが
-  // 巻いて上へ貼りついたバナー（同じ z-10）と、そこから開いた面（z-20）の上へ被さる。
+  // 巻いて上へ貼りついたバナー（同じ z-10）の上へ被さる。
   it('取消の覆いは、バナーを含まない箱の中で重なりを閉じる', () => {
     const { container } = renderTab([makeTsunami({ cancelled: true, cancelReason: 'retracted', cancelledAt: new Date('2026-04-20T18:00:00Z') })])
     const overlay = container.querySelector<HTMLElement>('.bg-black\\/70')

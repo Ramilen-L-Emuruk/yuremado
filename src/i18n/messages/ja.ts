@@ -170,7 +170,6 @@ export const ja = {
     liftedHeader: '解除',
     /** 解除された区域の行。`grade` は前の等級の名前（読めなければ null） */
     gradeLifted: (grade: string | null) => (grade ? `${grade}を解除` : '解除'),
-    notesFromJma: '気象庁からの補足',
     earthquakeLink: '▶ 地震情報',
     offshoreObservations: '沖合観測',
     coastalEstimates: '沿岸への推定（気象庁発表）',

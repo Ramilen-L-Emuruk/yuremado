@@ -1,11 +1,11 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useAutoOpenWhileSpeaking } from '../../hooks/useAutoOpenWhileSpeaking'
 import type { JMAQuake, JMATsunami, TsunamiArea, TsunamiEstimation, TsunamiObservation, TsunamiWarningComment } from '../../types/earthquake'
 import { depthText, formatDateTimeMin, formatNameFromMark, formatTimeMin, hasDepth, magnitudeConditionText, magnitudeText } from '../../utils/formatters'
 import { quakeEventKey, extractQuakeEventId } from '../../utils/quakeMerge'
 import { linkTsunamiSources, shownTsunamiSource } from '../../utils/tsunamiSourceLinks'
 import { getGradeStyle, type GradeStyle } from '../../utils/tsunamiGradeStyle'
-import { groupAreasForCardDisplay, splitAreasByKindName, tsunamiLiftedAreas, matchesArea, observationBadgeKeys, observationHeight, observationArrivalUnknown, observationMaxHeightTime, estimationBadgeKeys, estimationHeight, GRADES_IN_CARD_ORDER, isTsunamiGradeRaised, sourceEarthquakeTime, tsunamiAreaKey, tsunamiEventIds, evacuationActionLine, tideStationKey, arrivalConditionBadge, arrivalConditionKey, type ObsUpdateMark, type ObsUpdateField, type TsunamiValueMarks, type EstimationUpdateField } from '../../utils/tsunami'
+import { groupAreasForCardDisplay, splitAreasByKindName, tsunamiLiftedAreas, matchesArea, observationBadgeKeys, observationHeight, observationArrivalUnknown, observationMaxHeightTime, estimationBadgeKeys, estimationHeight, GRADES_IN_CARD_ORDER, isTsunamiGradeRaised, sourceEarthquakeTime, tsunamiAreaKey, evacuationActionLine, tideStationKey, arrivalConditionBadge, arrivalConditionKey, type ObsUpdateMark, type ObsUpdateField, type TsunamiValueMarks, type EstimationUpdateField } from '../../utils/tsunami'
 import { TSUNAMI_MISSING_COLOR as MISSING_COLOR } from '../../utils/tsunamiStyle'
 import { useMessages, usePlaceNames } from '../../i18n/I18nProvider'
 import type { Messages } from '../../i18n/messages'
@@ -15,8 +15,10 @@ import { getSpeechClock } from '../../utils/voicevox'
 import { INTERACTION_HOLD_SEC } from '../Map/gl/camera'
 import { log } from '../../utils/logger'
 import { useTsunamiObsCoords } from '../../hooks/useTsunamiObsCoords'
-import { commentsOverlayMaxHeight, canShowCommentsEntry, bannerStickMode } from './overlayHeight'
-import { DisclosureCaret, prefersReducedMotion } from '../EarthquakeTab/quakeMotion'
+import { bannerStickMode } from './overlayHeight'
+import { prefersReducedMotion, CARD_RESIZE_MS } from '../EarthquakeTab/quakeMotion'
+import { JmaNotesFold, type JmaNotesGroup } from '../JmaNotesFold'
+import { splitJmaSentences } from '../../utils/jmaCommentGroups'
 import { useTsunamiZones } from '../../hooks/useTsunamiZones'
 import { ringsBoundsIndex, EMPTY_BOUNDS_INDEX } from '../../utils/subregions'
 import type { LatLng } from '../../utils/stationCoords'
@@ -180,13 +182,17 @@ function districtMatchesArea(district: { code?: string; name?: string }, area: T
  * 高さの区切りが無い組（予想の高さを持たない区域）は等級名だけを出す。
  * **その高さの区域に予想波高の印が付いていれば、高さの文字にその色を当てる**（どの区域かは
  * 区域の行の縦線が示す。2026-10-24 ユーザー選択「見出し＋行の縦線 (Recommended)」）。
+ *
+ * **カードの上の枠線は見出しが持つ**（カード自身は左右と下だけ）。カードの上端に枠線があると、巻けば帯の裏へ流れ、
+ * 貼りついた見出しの上が開いて左右の線だけが帯に刺さって見える。見出しが持てば、貼りついても閉じた枠のまま。
+ * 高さの組の途中の見出しにも同じ線が入る（2026-12-20 ユーザー選択「この案で進める (Recommended)」「いつも引く (Recommended)」）。
  */
 function TsunamiGradeHeader({ gradeLabel, heightLabel, style, markColor, anchorRef }: { gradeLabel: string; heightLabel: string | undefined; style: GradeStyle; markColor: string | undefined; anchorRef: (el: HTMLDivElement | null) => void }) {
   const tm = useMessages().tsunami
   return (
     <div ref={anchorRef} data-grade-header=""
       className="sticky z-[5] flex items-baseline gap-2.5 flex-wrap"
-      style={{ top: 'var(--ts-stick-top, 0px)', padding: '4px var(--qk-pad)', backgroundColor: style.headerBg, borderBottom: `1px solid ${style.cardBorder}55` }}>
+      style={{ top: 'var(--ts-stick-top, 0px)', padding: '4px var(--qk-pad)', backgroundColor: style.headerBg, borderTop: `2px solid ${style.cardBorder}`, borderBottom: `1px solid ${style.cardBorder}55` }}>
       <span data-grade-label="" className="font-extrabold" style={{ fontSize: 'var(--qk-fs)', color: style.headerColor }}>{gradeLabel}</span>
       {heightLabel && (
         <span className="font-black leading-none" style={{ fontSize: 'calc(var(--qk-f) + 6px)', color: markColor ?? style.heightColor }}>
@@ -670,9 +676,10 @@ function TsunamiGradeCard({ grade, label, isFirstOfGrade, areas, observations, o
     // （2 枚目で上書きすると、読み上げが等級を言った時点で後ろのカードへ飛ぶ）。
     // **`overflow-hidden` にしない** —— 隠す箱はスクロールの器になり、中の見出しの貼りつき（`sticky`）が効かなくなる。
     // 角丸の外へはみ出す分は `overflow-clip` で切る（器にならない）。
+    // 上の枠線は先頭の見出しが持つ（→ `TsunamiGradeHeader`。先頭の組は必ず見出しを立てる）。
     <div ref={isFirstOfGrade ? (el => registerSpeechRow?.(speechRowKeys({ kind: 'grade', grade }), el)) : undefined}
       className="bg-card rounded-sm overflow-clip"
-      style={{ border: `2px solid ${style.cardBorder}` }}>
+      style={{ border: `2px solid ${style.cardBorder}`, borderTop: 'none' }}>
       {groups.map((group, gi) => (
         <div key={gi}>
           {(group.heightLabel || gi === 0) && (() => {
@@ -826,39 +833,26 @@ function getTopGrade(tsunamis: JMATsunami[]): TsunamiGrade {
 
 // React.memo 化の理由と props 参照安定性の要件は docs/spec/architecture-spec.md 参照。
 /**
- * 気象庁が書いた文の中身（行動指示の行をタップしたときに開く部分）。
+ * 「気象庁からの補足」の中身を、地震カードと同じ部品（`JmaNotesFold`）へ渡すまとまりに組む。1 文 1 行。
  *
  * **小見出しは付けない。** 読めば何の話か分かる文ばかりで、名前を足すとかえって読む量が増える。
- * 区切り線だけで分ける。並びは電文の本文 → 固定付加文（主題順・`WARNING_COMMENT_ORDER`）→
+ * まとまりの間の余白だけで分ける。並びは電文の本文 → 固定付加文（主題順・`WARNING_COMMENT_ORDER`）→
  * 自由付加文。
  */
-function TsunamiCommentBody({ endText, bodyText, comments, freeText, borderColor, textColor }: { endText?: string; bodyText?: string; comments?: TsunamiWarningComment[]; freeText?: string; borderColor: string; textColor: string }) {
-  const blocks: { key: string; text: string; pre: boolean }[] = [
+function tsunamiNotesGroups({ endText, bodyText, comments, freeText }: { endText?: string; bodyText?: string; comments?: TsunamiWarningComment[]; freeText?: string }): JmaNotesGroup[] {
+  const blocks: { key: string; text: string }[] = [
     // 取消・解除の表示中は、その文（取消の理由・全区域解除の文）を先頭に置き、その下に取消前の文を並べる
     // （2026-10-24 ユーザー選択「取消・解除の文も面に入れる」）。
-    ...(endText ? [{ key: '__end', text: endText, pre: true }] : []),
+    ...(endText ? [{ key: '__end', text: endText }] : []),
     // 電文の本文。**バナーには出していない**ので、ここが唯一の出しどころ。
-    ...(bodyText ? [{ key: '__body', text: bodyText, pre: true }] : []),
-    ...(comments ?? []).map(c => ({ key: c.key, text: c.text, pre: false })),
-    // 自由付加文。全角スペースで整形された表が入るため改行と空白をそのまま保つ。
-    ...(freeText ? [{ key: '__free', text: freeText, pre: true }] : []),
+    ...(bodyText ? [{ key: '__body', text: bodyText }] : []),
+    ...(comments ?? []).map(c => ({ key: c.key, text: c.text })),
+    // 自由付加文。全角スペースで整形された表は、行の中の空白を保ったまま行ごとに残る（→ `splitJmaSentences`）。
+    ...(freeText ? [{ key: '__free', text: freeText }] : []),
   ]
-  if (blocks.length === 0) return null
-  return (
-    <div>
-      {/* 先頭だけ区切り線を出さない。**`first:` の指定では消せない** —— インラインの
-          `borderTop` が常に勝つので、先頭かどうかをここで見て出し分ける。 */}
-      {blocks.map((b, i) => (
-        <div key={b.key}
-          className={i === 0 ? '' : 'pt-2 mt-2'}
-          style={i === 0 ? undefined : { borderTop: `1px solid ${borderColor}` }}>
-          <div style={{ fontSize: '0.6875rem', color: textColor, opacity: 0.95, lineHeight: 1.6, whiteSpace: b.pre ? 'pre-wrap' : 'pre-line' }}>
-            {b.text}
-          </div>
-        </div>
-      ))}
-    </div>
-  )
+  return blocks
+    .map(b => ({ key: b.key, lines: splitJmaSentences(b.text) }))
+    .filter(g => g.lines.length > 0)
 }
 
 export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEarthquakeLink, onObservationClick, onFocusMap, focusedDistrict, obsUpdateStatus, areaGradeChangedKeys, tsunamiValueMarks, speechSession, speakingTelegramText, isVisible, speechFollowEnabled, autoShowTick }: Props) {
@@ -902,48 +896,17 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
   const bannerFreeText = active[0]?.freeText
   // 行動指示の行に出す文。気象庁の避難行動の付加文が採れればそれを使う（→ `evacuationActionLine`）。
   const bannerActionLine = evacuationActionLine(bannerComments)
-  // 取消・解除の表示中に面の先頭へ置く文（取消の理由・全区域解除の文）。
+  // 取消・解除の表示中に「気象庁からの補足」の中身の先頭へ置く文（取消の理由・全区域解除の文）。
   const bannerEndText = isCancelledDisplay ? (active[0]?.cancelText ?? active[0]?.liftText) : undefined
   // 開くものが 1 つも無ければ、その行はタップの入口にしない（押せる見た目だけ与えない）。
   // **取消・解除の表示中も開ける**（2026-10-21 ユーザー選択「開けるようにする (Recommended)」）。表示中は 10 秒で消える。
   const hasCommentsToShow = (bannerComments?.length ?? 0) > 0 || !!bannerBodyText || !!bannerFreeText || !!bannerEndText
   // 読み上げているあいだだけ開く（→ `useAutoOpenWhileSpeaking`）。**バナー 4 種と同じフックを使う。**
   // 自前で組んでいた頃は「手で開き直したら読み終わりで閉じない」という安全弁が抜けており、
-  // 利用者が開いた面を読み終わりで閉じていた。
+  // 利用者が開いた補足を読み終わりで閉じていた。
   const [commentsOpen, setCommentsOpen] = useAutoOpenWhileSpeaking(!!speakingTelegramText, 'tsunamiComment')
-  // **開いたまま等級が動いたら閉じる。** 付加文の面は下の区域一覧を覆うので、開けっ放しだと
-  // 発表・引き上げ・一部解除が届いても利用者の目に入らない。
-  //
-  // **ただし報ごとには閉じない。** 満潮時刻や観測の続報は数分おきに届き（2026-04-20 の実電文で
-  // 41 通）、そのたびに閉じると読んでいる途中で毎回消える。鍵は津波の識別子と「区域ごとの等級」の
-  // 組にして、等級が動いた報だけが閉じる契機になるようにする。
-  //
-  // **同じ津波かは番号の重なりで見る**（`isSameTsunamiEvent` と同じ物差し。運用種別も揃えて比べる）。番号の組を
-  // 1 つの文字列の鍵へ縮める（最小の番号など）と、組み直しや、より小さい番号を持つ報の追加で鍵が動き、
-  // 等級が動いていないのに閉じる。番号を持たない電文（`EventID` が空）は `id` で比べる —— その電文は続報として束ねられない
-  // （`isTsunamiContinuation`）ので前報の中身も引き継がず、報ごとに閉じても「等級が動いたときだけ閉じる」との食い違いにはならない。
-  const commentsIdentity = active[0]
-    ? `${active[0].operationStatus ?? ''}|${tsunamiEventIds(active[0]).join(' ') || `#${active[0].id}`}`
-    : ''
-  const commentsGrades = (active[0]?.areas ?? []).map(a => `${a.code ?? a.name}:${a.grade}`).join(',')
-  // **前回値は state で持つ。ref をレンダー中に書き換えない。** React は描いた結果を捨てて
-  // 描き直すことがあり、捨てられたレンダーでも ref の書き換えだけは残る。次のレンダーでは
-  // 「鍵は変わっていない」と見えて閉じそこねる —— 実機で等級が動いても開いたままになった。
-  // state なら捨てられたレンダーの更新も一緒に捨てられるので、この取りこぼしが起きない。
-  const [prevComments, setPrevComments] = useState({ identity: commentsIdentity, grades: commentsGrades })
-  // **閉じるのはエフェクトで行う。** 開閉の状態はフックが持ち、その setter は
-  // 「手で操作した」という意味を持つ（読み上げの持ち物から外す）。レンダー中に呼ぶと、
-  // React が捨てたレンダーでもフック内部の印だけが書き換わる。
-  //
-  // 1 描画ぶん閉じるのが遅れるが、**等級が動いた報で閉じる**という意図は保たれる。
-  useEffect(() => {
-    if (prevComments.identity === commentsIdentity && prevComments.grades === commentsGrades) return
-    setPrevComments({ identity: commentsIdentity, grades: commentsGrades })
-    if (prevComments.grades === commentsGrades && isSameCommentsTsunami(prevComments.identity, commentsIdentity)) return
-    // 読み上げ中でも閉じる（面は区域一覧を覆うので、発表・引き上げ・一部解除を隠さない）。
-    // フックの setter を通すので、その読み上げのあいだは開き直さない。
-    setCommentsOpen(false)
-  }, [commentsIdentity, commentsGrades, prevComments, setCommentsOpen])
+  // **続報や等級の動きでは閉じない。** 中身はバナーの中へ流し込むので区域の一覧を覆わない（2026-12-20 ユーザー選択
+  // 「流し込む (Recommended)」の説明「…重ねる前提の決まりは外す」）。開いている間に届いた報は、その報の文に差し替わる。
 
   // バナーの実高さを測る。使い道は 2 つ。
   //   - 読み上げの追従と受信時の寄せが視野から引く高さ（貼り付けている間だけ）
@@ -954,31 +917,17 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
   const bannerObserverRef = useRef<ResizeObserver | null>(null)
   const bannerElRef = useRef<HTMLDivElement | null>(null)
   const [bannerHeight, setBannerHeight] = useState(0)
-  // 付加文の入口の行を除いたバナーの高さと、入口の行の高さ（→ `canShowCommentsEntry`）。入口の行の高さは
-  // 消えている間も覚えておく —— 判定は「出したときの高さ」で行うので、消えた途端に 0 へ戻すと揺れが戻る。
-  const [bannerBaseHeight, setBannerBaseHeight] = useState(0)
-  const [commentsEntryHeight, setCommentsEntryHeight] = useState(0)
-  const commentsEntryHeightRef = useRef(0)
 
   const bannerRef = useCallback((el: HTMLDivElement | null) => {
     bannerElRef.current = el
     bannerObserverRef.current?.disconnect()
     bannerObserverRef.current = null
     // 消えたら 0 へ戻す。前の津波の高さが残ると、次の津波の最初の判定が古い高さで決まる
-    if (!el) { setBannerHeight(0); setBannerBaseHeight(0); return }
-    // contentRect は padding を含まない content-box。バナーには pt-3 の padding があるため
+    if (!el) { setBannerHeight(0); return }
+    // contentRect は padding を含まない content-box。バナーには上下の padding があるため
     // 実際の占有高さ（border-box）は getBoundingClientRect で測る。
-    // **入口の行もここで同じ瞬間に測る** —— 別々に見張ると、バナーは入口込み・入口は 0 のような食い違った組が出る。
-    const measure = () => {
-      const height = el.getBoundingClientRect().height
-      const entry = el.querySelector<HTMLElement>('[data-comments-entry]')
-      if (entry) {
-        commentsEntryHeightRef.current = entry.getBoundingClientRect().height + (parseFloat(getComputedStyle(entry).marginTop) || 0)
-      }
-      setBannerHeight(height)
-      setBannerBaseHeight(height - (entry ? commentsEntryHeightRef.current : 0))
-      setCommentsEntryHeight(commentsEntryHeightRef.current)
-    }
+    // 「気象庁からの補足」を開いた分も含む —— 開いて 4 割を超えれば、開いている間は流して帯にする（→ `bannerStickMode`）。
+    const measure = () => setBannerHeight(el.getBoundingClientRect().height)
     // 見張りを持たない環境（テストの jsdom）では張らず、下の 1 回だけ測る（リアルタイムタブのカウントダウンと同じ扱い）
     if (typeof ResizeObserver === 'function') {
       const observer = new ResizeObserver(measure)
@@ -986,8 +935,8 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
       bannerObserverRef.current = observer
     }
     // **初期値も同期で入れる**（パネル側と形を揃える）。監視のコールバックだけに任せると、
-    // 「津波情報なし」から切り替わった直後の数フレームはバナーが 0 のままで、下の上限が
-    // 実際より大きく出る。
+    // 「津波情報なし」から切り替わった直後の数フレームはバナーが 0 のままで、貼るか流すかの判定と
+    // 貼りつく見出しの位置（`--ts-stick-top`）が測る前の値で決まる。
     measure()
   }, [])
 
@@ -996,14 +945,12 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
   const topRowElRef = useRef<HTMLDivElement | null>(null)
   const containerRef = useRef<HTMLDivElement | null>(null)
 
-  // 重ねた付加文の高さの上限。**パネルの実寸から引く** —— 画面の高さ（`vh`）で切ると、
-  // 上下分割でパネルが画面の一部しか占めていないときに下へはみ出す（実測値は
-  // docs/spec/tsunami-spec.md §9）。バナーの下に置くので、残りがそのまま上限。
+  // パネルの実寸。バナーを大きいまま貼るか、流して帯にするかの判定（`bannerStickMode`）に使う。
   //
   // **callback ref で測る。`useEffect` + `[]` では張り直されない。** 津波が無い間は下の
   // 「津波情報はありません」で早期 return しており、この要素自体が存在しない。効果は
-  // 空振りして終わり、津波が届いても依存が変わらないので二度と走らない —— 結果、高さが 0 の
-  // ままで上限が付かず、開いた付加文がパネルの外まで伸びる（実際にそうなった）。
+  // 空振りして終わり、津波が届いても依存が変わらないので二度と走らない —— 高さが 0 のまま残り、
+  // 判定が測る前の扱い（大きいまま貼る）から動かなくなる。
   const [panelHeight, setPanelHeight] = useState(0)
   const panelObserverRef = useRef<ResizeObserver | null>(null)
   // 器の要素そのものも状態に持つ。**帯の見張り（下の effect）は器ごとに張り直す** —— 津波が無い間は器ごと消え、次の津波で
@@ -1020,9 +967,6 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
     panelObserverRef.current = observer
     setPanelHeight(el.clientHeight)
   }, [])
-  // 面の高さの上限と、そもそも開かせてよいかの判断（→ `overlayHeight.ts`）。
-  // **寸法の判断はコンポーネントの外に置く** —— ここに書くとテストで押さえられない。
-  const commentsMaxHeight = commentsOverlayMaxHeight(panelHeight, bannerHeight)
   // バナーを大きいまま貼り付けるか、流して巻いたら 1 行の帯を出すか（→ `bannerStickMode`）。
   // **追従と受信時の寄せが視野から引くのは、上に貼りついているものの高さ** —— 大きいまま貼るならバナー、
   // 帯の形なら帯（流しているバナーはスクロールで上へ抜け、代わりに帯が出る）。
@@ -1057,20 +1001,39 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
     return () => { container.removeEventListener('scroll', onScroll); if (raf) cancelAnimationFrame(raf) }
     // バナーの高さが続報で変わったときも測り直す（巻かなくても、帯を出すかが変わる）
   }, [bannerMode, bandHeight, bannerHeight, containerEl])
-  // 帯が出たら、バナーの下へ重ねた付加文の面を閉じる。面はバナーと一緒に上へ抜け、閉じる入口が見えなくなる
-  useEffect(() => {
-    if (bandShown) setCommentsOpen(false)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 帯が出た瞬間だけ閉じる（開閉の関数が変わっても閉じ直さない）
-  }, [bandShown])
   /** 帯を押すと先頭へ戻り、バナーを見せる。端末で「動きを減らす」を選んでいれば一度に飛ぶ。 */
   const scrollToBanner = useCallback(() => {
     containerRef.current?.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
   }, [])
   const stickyBannerHeight = bannerMode === 'stick' ? bannerHeight : bandHeight
-  // **出す場所が無いときも入口にしない。** パネルを縮めるとバナーだけで埋まり、面は
-  // 高さ 0 になる。開くと矢印が ▶→▼ に変わるだけで中身は 1 行も見えず、理由も出ない。
-  // 測るのは入口を出したときの高さ（→ `canShowCommentsEntry`。いまの高さで測ると入口の出し入れで揺れ続ける）。
-  const canOpenComments = hasCommentsToShow && canShowCommentsEntry(panelHeight, bannerBaseHeight, commentsEntryHeight)
+  // **手で補足を開いて貼りつきが外れたら、一覧の先頭へ巻き戻す**（2026-12-20 ユーザー選択「A 先頭へ巻き戻す (Recommended)」）。
+  // 開いた分でバナーがパネルの 4 割を超えると貼りつきが外れ（→ `bannerStickMode`）、下まで巻いていればバナーは開いた
+  // 中身ごと画面の上へ抜ける —— 押した本人には「開いたら消えた」に見える（伸びる間はブラウザのスクロールの固定
+  // 〔scroll anchoring〕が下の行を据え置こうとして巻き位置を押し下げるので、一番上で開いても同じことが起きる）。
+  // **巻き戻すのは伸び終えてから**（伸びている間に巻くと、その固定に押し戻される）。読み上げの自動で開いたときは
+  // 巻き戻さない（読み上げに合わせて区域へ寄せる動きとぶつかる）。
+  const bannerModeRef = useRef(bannerMode)
+  bannerModeRef.current = bannerMode
+  const unstickWatchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const toggleCommentsByHand = useCallback(() => {
+    const opening = !commentsOpen
+    setCommentsOpen(opening)
+    if (unstickWatchTimerRef.current) clearTimeout(unstickWatchTimerRef.current)
+    unstickWatchTimerRef.current = null
+    if (!opening || bannerModeRef.current !== 'stick') return
+    unstickWatchTimerRef.current = setTimeout(() => {
+      unstickWatchTimerRef.current = null
+      if (bannerModeRef.current === 'band') scrollToBanner()
+    }, CARD_RESIZE_MS + 60)
+  }, [commentsOpen, setCommentsOpen, scrollToBanner])
+  useEffect(() => () => { if (unstickWatchTimerRef.current) clearTimeout(unstickWatchTimerRef.current) }, [])
+  // 描き直しのたびに文を割り直さない（バナーの高さが動くたびに TsunamiTab ごと描き直る）
+  const notesGroups = useMemo(
+    () => (hasCommentsToShow
+      ? tsunamiNotesGroups({ endText: bannerEndText, bodyText: bannerBodyText, comments: bannerComments, freeText: bannerFreeText })
+      : []),
+    [hasCommentsToShow, bannerEndText, bannerBodyText, bannerComments, bannerFreeText],
+  )
 
   const registerRow = useCallback((area: TsunamiArea, isChanged: boolean, isTop: boolean, el: HTMLDivElement | null) => {
     const key = area.code ?? area.name ?? ''
@@ -1569,7 +1532,8 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
   return (
     // 文字と余白は地震タブの 2 組（器自身の幅 520px で切り替える `quake-list`）を使う。
     // 等級の見出しはバナーが貼りついている間だけその下へ貼りつく（`--ts-stick-top`）。
-    <div ref={setContainerRef} className="quake-list h-full overflow-y-auto overflow-x-hidden overscroll-x-none"
+    // `--ts-banner-gap`: バナー（または帯）と区域の一覧・貼りついた等級の見出しの間の隙間。一覧の下の余白・カードの間（8px / 広い画面 12px）と同じ幅。
+    <div ref={setContainerRef} className="quake-list h-full overflow-y-auto overflow-x-hidden overscroll-x-none [--ts-banner-gap:0.5rem] roomy:[--ts-banner-gap:0.75rem]"
       style={{ '--ts-stick-top': `${stickyBannerHeight}px` } as React.CSSProperties}>
      <div className="quake-list-scope">
       {/* 狭い画面などでバナーが見える高さの 4 割を超えるときは、バナーを流し、巻いて上へ抜けたら 1 行の帯を上に出す
@@ -1591,6 +1555,9 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
             className={`flex flex-wrap items-center gap-x-2 cursor-pointer transition-[transform,visibility] duration-150 ease-out motion-reduce:transition-none shadow-[0_3px_8px_rgba(0,0,0,.55)]${bandShown ? '' : ' invisible pointer-events-none'}`}
             style={{
               padding: '6px var(--qk-pad)',
+              // 下端の面の色の縁は、帯と貼りついた等級の見出しの間の隙間（`--ts-banner-gap`）。帯の一部にするので
+              // 高さ（`bandHeight` → `--ts-stick-top`）に含まれ、後ろの行も透けない。
+              borderBottom: 'var(--ts-banner-gap) solid var(--color-panel)',
               background: bannerBand,
               transform: bandShown ? 'translateY(0)' : 'translateY(-110%)',
             }}>
@@ -1603,10 +1570,14 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
       )}
       {/* 発令中 / 解除バナー。対応する地震カードがある場合のみクリック可能。
           貼り付けるのはバナーが見える高さの 4 割までのときだけ（→ `bannerStickMode`）。外すときも
-          `relative` は残す —— 開いた付加文の面がこの要素を基準に重なる。
-          **貼りつく包みには面の色を敷く** —— 敷かないと、包みの上の余白から巻いた行が透けて見える。 */}
+          `relative` と `z-10` は残す —— 取消の覆い（→ 下の区域の一覧の `isolate`）より前に描く。
+          **貼りつく包みには面の色を敷く** —— 敷かないと、包みの上の余白から巻いた行が透けて見える。
+          下の余白（`--ts-banner-gap`）は区域の一覧の上の余白を兼ねる（一覧の側は上を空けない）。貼りついている間は
+          これがバナーと等級の見出しの間の隙間になり、高さ（`bannerHeight` → `--ts-stick-top`）に含まれる。貼る・流すの
+          どちらでも同じ値にするのは、貼るかどうかの判定（`bannerStickMode`）がこの高さを見るため —— 片方だけ足すと
+          判定が行き来する。 */}
       <div ref={bannerRef} className={`${bannerMode === 'stick' ? 'sticky top-0 ' : ''}z-10 bg-panel relative`}
-        style={{ padding: 'var(--qk-pad) var(--qk-pad) 0' }}>
+        style={{ padding: 'var(--qk-pad) var(--qk-pad) var(--ts-banner-gap)' }}>
         <div
           role={linkedQuake ? 'button' : undefined}
           tabIndex={linkedQuake ? 0 : undefined}
@@ -1673,23 +1644,17 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
                 {active[0].liftText}
               </div>
             )}
-            {/* 付加文への入口。地震カードの「気象庁からの補足 ▸」と同じ畳んだ行（2026-11-04 ユーザー選択「B1 帯は等級だけ
-                (Recommended)」の見本）。開いた中身はこれまでどおりバナーの下へ重ねる（流し込むと区域一覧が押し下がる）。
-                **バナー自身のクリック（地震カードへの移動）へ伝播させない。** */}
-            {canOpenComments && (
-              <div
-                data-comments-entry
-                role="button"
-                tabIndex={0}
-                aria-expanded={commentsOpen}
-                onClick={e => { e.stopPropagation(); setCommentsOpen(!commentsOpen) }}
-                onKeyDown={e => {
-                  if (e.key !== 'Enter' && e.key !== ' ') return
-                  e.preventDefault(); e.stopPropagation(); setCommentsOpen(!commentsOpen)
-                }}
-                className="mt-1.5 cursor-pointer rounded-sm bg-panel px-2.5 py-1.5 text-secondary hover:text-white"
-                style={{ fontSize: 'var(--qk-fs)' }}>
-                {tm.notesFromJma} <DisclosureCaret open={commentsOpen} />
+            {/* 「気象庁からの補足」。地震カードと同じ部品で、開いた中身はバナーの中へ流し込む（2026-12-20 ユーザー選択
+                「流し込む (Recommended)」）。**畳んだ行も開いた中身も、押してもバナー自身のクリック（地震カードへの移動）へ
+                伝えない。** */}
+            {notesGroups.length > 0 && (
+              <div className="mt-1.5" onClick={e => e.stopPropagation()}>
+                <JmaNotesFold
+                  open={commentsOpen}
+                  onToggle={toggleCommentsByHand}
+                  groups={notesGroups}
+                  entryProps={{ 'data-comments-entry': true }}
+                />
               </div>
             )}
           </div>
@@ -1754,36 +1719,11 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
           )}
           {!(active[0]?.infoName || active[0]?.issue.editorialOffice || active[0]?.issue.publishingOffice) && <div style={{ height: 8 }} />}
         </div>
-        {/* 開いた付加文。**バナーの下へ重ねる（流し込まない）。**
-            流し込むとバナーが伸びて、後ろの区域一覧が押し下がる —— 読むつもりで開いただけで
-            見ていた場所が動いてしまう。重ねればバナーの高さは変わらず、後ろは動かない。
-            パネルからはみ出さないよう高さに上限を置き、超えた分はこの中でスクロールさせる。 */}
-        {/* 出す条件は入口と同じ述語にする。別々にすると、中身が空になったときに
-            枠だけ残り、しかも入口が死んでいて閉じられない形ができる。 */}
-        {commentsOpen && canOpenComments && (
-          <div
-            className="absolute z-20 rounded-b-sm overflow-y-auto overscroll-contain bg-card px-3 pb-3 pt-2 shadow-[0_3px_8px_rgba(0,0,0,.55)]"
-            style={{
-              left: 'var(--qk-pad)',
-              right: 'var(--qk-pad)',
-              top: '100%',
-              border: `2px solid ${bannerBand}`,
-              borderTop: 'none',
-              maxHeight: commentsMaxHeight,
-            }}>
-            <TsunamiCommentBody
-              endText={bannerEndText}
-              bodyText={bannerBodyText}
-              comments={bannerComments}
-              freeText={bannerFreeText}
-              borderColor="var(--color-border)"
-              textColor="#e6e9ec"
-            />
-          </div>
-        )}
       </div>
 
-      <div className="p-2 flex flex-col gap-2 roomy:p-3 roomy:gap-3">
+      {/* 上の余白はバナーの包みの下の余白が持つ（→ 上のバナーの説明）。左右はバナーと同じ `--qk-pad`
+          （上のバナーと下の等級の枠の幅をそろえる。2026-12-20 ユーザー選択「下を上に合わせる (Recommended)」） */}
+      <div className="pb-2 flex flex-col gap-2 roomy:pb-3 roomy:gap-3" style={{ paddingLeft: 'var(--qk-pad)', paddingRight: 'var(--qk-pad)' }}>
       {active.map(t => {
         const observations = t.observations ?? []
         // この報で解除された区域。解除カードに並べ、その区域の観測点もカードの区域の下へ置く
@@ -1793,8 +1733,8 @@ export const TsunamiTab = memo(function TsunamiTab({ tsunamis, earthquakes, onEa
         const unmatched = observations.filter(o =>
           !t.areas.some(a => matchesArea(o, a)) && !liftedAreas.some(a => matchesArea(o, a)))
         return (
-          // `isolate`: 取消の覆い（z-10）をこの箱の中に閉じる。閉じないと、巻いたときに上へ貼りつくバナー（z-10）と
-          // そこから開いた補足の面（z-20）より前に出て、覆いが被さる。
+          // `isolate`: 取消の覆い（z-10）をこの箱の中に閉じる。閉じないと、巻いたときに上へ貼りつくバナー（z-10）より
+          // 前に出て、覆いが被さる。
           <div key={t.id} className="flex flex-col gap-3 relative isolate">
             {t.cancelledAt && (
               <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/70 z-10 rounded-md" style={{ minHeight: '5rem' }}>
@@ -1939,18 +1879,4 @@ function EstimationRow({ est, mark }: { est: TsunamiEstimation; mark: UpdateMark
       )}
     </div>
   )
-}
-
-/**
- * 付加文の面を閉じる判定で使う「同じ津波か」（`TsunamiTab` の `commentsIdentity` どうし）。
- * 運用種別が同じで、番号の組が 1 つでも重なれば同じ津波（→ `utils/tsunami.ts` の `isSameTsunamiEvent`）。
- * 番号を持たない電文（`#` で始まる `id`）は一致だけで見る。
- */
-function isSameCommentsTsunami(a: string, b: string): boolean {
-  const [aStatus, aIds = ''] = a.split('|')
-  const [bStatus, bIds = ''] = b.split('|')
-  if (aStatus !== bStatus) return false
-  if (aIds.startsWith('#') || bIds.startsWith('#')) return aIds === bIds
-  const bSet = new Set(bIds.split(' ').filter(Boolean))
-  return aIds.split(' ').some(id => id !== '' && bSet.has(id))
 }

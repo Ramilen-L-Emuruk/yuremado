@@ -143,7 +143,6 @@ export const ptBR: Messages = {
     gradeChangedFrom: (l, raised) => (raised ? `Elevação desde ${l}` : `Mudança desde ${l}`),
     liftedHeader: 'Desativação',
     gradeLifted: (g) => (g ? `${g}: desativação` : 'Desativação'),
-    notesFromJma: 'Notas da JMA',
     earthquakeLink: '▶ Informação sobre terremotos',
     offshoreObservations: 'Observações em mar aberto',
     coastalEstimates: 'Estimativas costeiras (anunciadas pela JMA)',

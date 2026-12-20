@@ -143,7 +143,6 @@ export const es: Messages = {
     gradeChangedFrom: (l, raised) => (raised ? `Subida desde ${l}` : `Cambio desde ${l}`),
     liftedHeader: 'Desactivación',
     gradeLifted: (g) => (g ? `${g}: desactivación` : 'Desactivación'),
-    notesFromJma: 'Notas de la JMA',
     earthquakeLink: '▶ Información de terremotos',
     offshoreObservations: 'Observaciones en mar abierto',
     coastalEstimates: 'Estimaciones costeras (anunciadas por la JMA)',
