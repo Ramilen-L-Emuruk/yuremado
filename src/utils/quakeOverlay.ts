@@ -212,31 +212,38 @@ export function closeEewLpgmOverlay(prev: QuakeOverlay | null): QuakeOverlay | n
 }
 
 /**
- * その地震の電文を受けたとき、震度分布モードだけを閉じた結果を返す。
+ * その地震の地震情報（震度速報・震源情報・震源・震度情報・震源要素更新）を受けたとき、
+ * 震度分布モードと、地震カードから開いた長周期の表示を閉じた結果を返す。
  *
- * **分布モードは発表値を引っ込めるモード**なので（区域塗りも観測点ドットも出さない。
- * → `docs/spec/quake-spec.md` §9「震度分布モード」）、開いたままだと続報で震度がどこまで
- * 変わったのかが地図に一切現れない。分布は地震発生から概ね 15 分後に届き、震源・震度情報の
- * 続報はその後も続くため、放置すると**いちばん新しい発表値が、いちばん見えない**状態になる。
+ * **どちらも発表値を引っ込める表示**なので（開いている間、地図は震度の区域塗りも観測点ドットも
+ * 出さず、カードの切り替えも震度の一覧を出さない。→ `docs/spec/quake-spec.md` §9「震度分布
+ * モード」・`JapanMapGL` の区域塗りと観測点の `visible`）、開いたままだと続報で震度がどこまで
+ * 変わったのかが画面に一切現れない。分布は地震発生から概ね 15 分後、長周期は数分後に届き、
+ * 震源・震度情報の続報はその後も続くため、放置すると**いちばん新しい発表値が、いちばん見えない**
+ * 状態になる。
  *
  * **手で開いたものも閉じる。** 開いた主体（自動／利用者）で分けていない —— 新しい発表値が
  * 届いたことは、どちらで開いていても知りたい事実だから。閉じたあとカードのボタンを押せば
- * すぐ分布へ戻せる。
+ * すぐ戻せる。長周期は次の長周期の電文が届けばまた自動で開く。
  *
- * **長周期・未入電は触らない。** 閉じる理由が「発表値が更新されたのに分布モードが隠している」
- * ことなので、他の追加表示には当たらない（長周期は自分の区域塗りを出しており、発表値を
- * 隠していない）。
+ * **EEW カードから開いた長周期・未入電・解析の重ねは閉じない。** どれも開いている間は震度の塗りを
+ * 出さないが、閉じないのは利用者の選択による（承認の日付と原文は `docs/spec/quake-spec.md` §9）。
  *
  * **鍵を照合する。** この関数が受け持つのは「**同じ地震の**続報でも閉じる」ぶんだけ。鍵が
  * 食い違うときは、直前に呼ばれる {@link shouldCloseOverlayOnSelection} が「別の地震へ移った」
  * と見て既に閉じている（呼ぶ順は `selectQuake` → こちらで、分布モードの鍵は開く経路がどちらでも
- * 選択と揃えてある）。照合を外せば順序に依存しなくなるが、代わりに別の地震の分布まで巻き込む。
+ * 選択と揃えてある）。照合を外せば順序に依存しなくなるが、代わりに別の地震の表示まで巻き込む。
+ * 分布はカードの `eventKey`、長周期は電文の `eventId` で照合する（鍵の体系が違う。→ {@link QuakeOverlay}）。
+ * `eventId` が読めない電文（`EventID` が空）では長周期を閉じない。
  */
-export function closeDistributionOverlayOnQuakeReport(
+export function closeOverlayOnQuakeReport(
   prev: QuakeOverlay | null,
   eventKey: string,
+  eventId: string | null,
 ): QuakeOverlay | null {
-  return prev?.kind === 'distribution' && prev.eventKey === eventKey ? null : prev
+  if (prev?.kind === 'distribution' && prev.eventKey === eventKey) return null
+  if (prev?.kind === 'lpgm' && prev.source === 'earthquake' && eventId !== null && prev.eventId === eventId) return null
+  return prev
 }
 
 /**
@@ -244,8 +251,8 @@ export function closeDistributionOverlayOnQuakeReport(
  *
  * **同じ地震の続報では閉じない。** 続報は長く続くので、電文を受けるたびに閉じると開いた表示が
  * 数分後に消える（実電文での裏付けは `docs/spec/quake-spec.md` §9「震度分布モード」）。
- * **震度分布モードだけは例外**で、その地震の電文を受けた時点で
- * {@link closeDistributionOverlayOnQuakeReport} が別途閉じる（理由はそちら）。
+ * **震度分布モードと地震カードから開いた長周期は例外**で、その地震の地震情報を受けた時点で
+ * {@link closeOverlayOnQuakeReport} が別途閉じる（理由はそちら）。
  *
  * **選択が外れたとき（`null`）も閉じる。** 取消しで選択が解かれた地震の表示を残す理由はない。
  */

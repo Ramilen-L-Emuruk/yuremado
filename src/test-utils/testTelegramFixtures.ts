@@ -169,3 +169,13 @@ export function first<T>(items: T[], label: string): T {
   if (!item) throw new Error(`テスト用の台本から ${label} を取れませんでした`)
   return item
 }
+
+/**
+ * 台本の最後の 1 通。続報まで流す台本（地震テストは報番号 1 → 長周期 → 報番号 2）で、出そろった報を使うとき。
+ * **無ければ例外**（{@link first} と同じ理由）。
+ */
+export function last<T>(items: T[], label: string): T {
+  const item = items[items.length - 1]
+  if (!item) throw new Error(`テスト用の台本から ${label} を取れませんでした`)
+  return item
+}

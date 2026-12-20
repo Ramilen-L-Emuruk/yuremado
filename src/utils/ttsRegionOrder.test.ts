@@ -12,10 +12,10 @@ import type { TtsSpeechOptions } from './ttsText'
 import { joinSegments } from './ttsFollow'
 // テストボタンと同じ電文（能登本震）。**トップレベルで読む** —— テスト本体の中で初めて読むと、
 // 電文の読み込みが 1 件目の所要時間に丸ごと乗って時間切れになる（→ CLAUDE.md「検証」）。
-import { first, telegramQuakes } from '../test-utils/testTelegramFixtures'
+import { last, telegramQuakes } from '../test-utils/testTelegramFixtures'
 
-/** 能登本震の観測点（区域の点は落とす）。かつては生成済みの JSON を読んでいた。 */
-const notoPoints = (first(await telegramQuakes('EARTHQUAKE'), '地震情報').points ?? [])
+/** 能登本震の観測点（報番号 2。区域の点は落とす）。かつては生成済みの JSON を読んでいた。 */
+const notoPoints = (last(await telegramQuakes('EARTHQUAKE'), '地震情報').points ?? [])
   .filter(p => !p.isArea)
 
 type TtsModule = typeof import('./ttsText')

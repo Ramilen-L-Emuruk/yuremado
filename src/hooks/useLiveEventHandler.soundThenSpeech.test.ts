@@ -126,7 +126,7 @@ function setup(over: Partial<AppSettings> = {}) {
     selectQuake: vi.fn(),
     openLpgmFromQuake: vi.fn(),
     openEstimatedIntensity: vi.fn(),
-    closeDistributionOnQuakeReport: vi.fn(),
+    closeOverlayOnQuakeReport: vi.fn(),
     eewSpeakingCard: undefined,
   }))
   return result.current

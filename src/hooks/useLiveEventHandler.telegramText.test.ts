@@ -145,7 +145,7 @@ function setup(overSettings: Partial<AppSettings> = {}) {
     setActiveTabRealtimeUrgent: vi.fn(), followSpeechTab: vi.fn(), preSpeechTab: vi.fn(() => true),
     quakeSpeakingCard: null,
     expandPanelForSpecialInfo,
-    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeDistributionOnQuakeReport: vi.fn(),
+    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeOverlayOnQuakeReport: vi.fn(),
   }))
   // state を更新する関数は act() で包んでから返す。
   const handleLiveEvent: typeof result.current.handleLiveEvent = (...args) => {

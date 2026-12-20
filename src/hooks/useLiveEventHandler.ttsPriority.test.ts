@@ -281,7 +281,7 @@ function setup(over: Partial<AppSettings> = {}) {
     setActiveTabNonRealtime: lpgmScreenSpies.setActiveTabNonRealtime,
     setActiveTabRealtimeOnUpdate: vi.fn(),
     setActiveTabRealtimeUrgent: vi.fn(), followSpeechTab: vi.fn(), preSpeechTab: vi.fn(() => true), quakeSpeakingCard: null, expandPanelForSpecialInfo: vi.fn(),
-    selectQuake: lpgmScreenSpies.selectQuake, openLpgmFromQuake: lpgmScreenSpies.openLpgmFromQuake, openEstimatedIntensity: openEstimatedIntensitySpy, closeDistributionOnQuakeReport: vi.fn(),
+    selectQuake: lpgmScreenSpies.selectQuake, openLpgmFromQuake: lpgmScreenSpies.openLpgmFromQuake, openEstimatedIntensity: openEstimatedIntensitySpy, closeOverlayOnQuakeReport: vi.fn(),
   }))
   // `result.current` は呼ぶたびに引き直す（控えると最初のレンダーの関数に固定される）
   return (event: Parameters<typeof result.current.handleLiveEvent>[0]) => { act(() => { result.current.handleLiveEvent(event) }) }

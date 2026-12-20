@@ -53,7 +53,7 @@ import { joinSegments, hasFollowTarget, hasUnreceivedFollowTarget, hasTelegramTe
 import { log, createLogThrottle } from '../utils/logger'
 import { TAB_PRIORITY, type TabPriority } from '../utils/tabPriority'
 import { hasPendingEewSpeech } from '../utils/eewPendingSpeech'
-import { applyQuakeCancelToCard, compareReportAge, createQuakeFoldKeys, extractQuakeEventIdFromId, quakeEventKey, quakeKeyForLpgmEventId, sameQuakeEntry } from '../utils/quakeMerge'
+import { applyQuakeCancelToCard, compareReportAge, createQuakeFoldKeys, extractQuakeEventId, extractQuakeEventIdFromId, quakeEventKey, quakeKeyForLpgmEventId, sameQuakeEntry } from '../utils/quakeMerge'
 
 import { getAreaPrefIndexCache } from '../utils/stationCoords'
 import { serverDate } from '../utils/clock'
@@ -1099,21 +1099,22 @@ export interface LiveEventHandlerDeps {
    */
   openEstimatedIntensity: (arrivalTime: string, lat: number, lon: number) => boolean
   /**
-   * その地震の電文を受けたことを知らせる（開いている震度分布モードを閉じる）。
+   * その地震の地震情報を受けたことを知らせる（開いている震度分布モードと、地震カードから開いた
+   * 長周期を閉じる）。
    *
-   * **分布モードは発表値（区域塗り・観測点ドット）を引っ込めるモード**なので、開いたままだと
+   * **どちらも発表値（区域塗り・観測点ドット）を引っ込める表示**なので、開いたままだと
    * 続報で震度がどこまで変わったのかが地図に現れない。判定と理由は
-   * `utils/quakeOverlay.ts` の `closeDistributionOverlayOnQuakeReport`。
+   * `utils/quakeOverlay.ts` の `closeOverlayOnQuakeReport`。`eventKey` はカードの鍵（分布の照合）、
+   * `eventId` は電文の EventID（長周期の照合。読めなければ `null`）。
    */
-  closeDistributionOnQuakeReport: (eventKey: string) => void
+  closeOverlayOnQuakeReport: (eventKey: string, eventId: string | null) => void
   selectQuake: (id: string | null) => void
   /**
    * 長周期地震動観測情報が届いたことを知らせる（地図とカードの階級表示を開く）。
    *
-   * **開く／閉じるを両方兼ねさせない。** 追加表示は震度分布モードと排他で、長周期を閉じる
-   * 判断は選択中の地震が別の地震へ移ったかどうかに紐づく（→ App 側の `quakeOverlay`）。
-   * ここから閉じられるようにすると、その規則が 2 か所に分かれる（震度分布だけは別の理由でも
-   * 閉じる。上の `closeDistributionOnQuakeReport`）。
+   * **開く／閉じるを両方兼ねさせない。** 長周期を閉じる判断は、選択中の地震が別の地震へ
+   * 移ったか（→ App 側の `quakeOverlay`）と、その地震の地震情報を受けたか（上の
+   * `closeOverlayOnQuakeReport`）の 2 つで、どちらもこの口の外にある。
    */
   openLpgmFromQuake: (eventId: string) => void
 }
@@ -1182,7 +1183,7 @@ export function useLiveEventHandler(deps: LiveEventHandlerDeps) {
     borrowedHypocenterFollow, eewSpeakingCard, quakeSpeakingCard,
     expandPanelForSpecialInfo,
     selectQuake, openLpgmFromQuake, openEstimatedIntensity,
-    closeDistributionOnQuakeReport,
+    closeOverlayOnQuakeReport,
   } = deps
   // 通知の文とウィンドウの題名を組む辞書。後から呼ばれる受信処理でも、呼ばれた時点の言語で組む
   const messagesRef = useMessagesRef()
@@ -3772,10 +3773,10 @@ export function useLiveEventHandler(deps: LiveEventHandlerDeps) {
       } else {
         // 新規・続報いずれも、受信した地震カードを選択状態にする。
         selectQuake(incomingEventKey)
-        // 震度分布モードを開いていたら閉じて、発表値の地図へ戻す。**同じ地震の続報でも閉じる**
-        // ——分布モードは区域塗りも観測点ドットも出さないので、開いたままだとこの電文が伝えて
-        // きた震度が地図に一切現れない（→ `closeDistributionOverlayOnQuakeReport`）。
-        closeDistributionOnQuakeReport(incomingEventKey)
+        // 震度分布モード・地震カードの長周期を開いていたら閉じて、発表値の地図へ戻す。**同じ地震の
+        // 続報でも閉じる** ——どちらも区域塗りも観測点ドットも出さないので、開いたままだとこの電文が
+        // 伝えてきた震度が地図に一切現れない（→ `closeOverlayOnQuakeReport`）。
+        closeOverlayOnQuakeReport(incomingEventKey, extractQuakeEventId(incomingQuake))
       }
       const { hypocenter, maxScale } = event.earthquake
       const isForeignQuake = event.issue.type === '遠地地震'

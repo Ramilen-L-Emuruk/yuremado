@@ -54,7 +54,7 @@ function setup(notifyTsunami = true) {
     setActiveTabRealtimeUrgent: vi.fn(), followSpeechTab: vi.fn(), preSpeechTab: vi.fn(() => true),
     quakeSpeakingCard: null,
     expandPanelForSpecialInfo: vi.fn(),
-    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeDistributionOnQuakeReport: vi.fn(),
+    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeOverlayOnQuakeReport: vi.fn(),
   }))
   const handle = (t: JMATsunami) => {
     act(() => { result.current.handleLiveEvent(t as never) })

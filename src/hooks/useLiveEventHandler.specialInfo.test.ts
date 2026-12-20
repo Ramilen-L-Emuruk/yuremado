@@ -57,7 +57,7 @@ function setup(over: Partial<AppSettings> = {}, nankaiActive = false) {
     setActiveTabRealtimeUrgent: vi.fn(), followSpeechTab: vi.fn(), preSpeechTab: vi.fn(() => true),
     quakeSpeakingCard: null,
     expandPanelForSpecialInfo: expandPanel,
-    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(() => true), closeDistributionOnQuakeReport: vi.fn(),
+    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(() => true), closeOverlayOnQuakeReport: vi.fn(),
   }))
   const handle = (e: unknown) => { act(() => { result.current.handleLiveEvent(e as never) }) }
   const reset = () => { act(() => { result.current.resetTracking() }) }

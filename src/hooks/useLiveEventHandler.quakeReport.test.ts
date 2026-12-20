@@ -93,7 +93,7 @@ const titles: string[] = []
  * @param spies 呼び出しを検証したい依存だけ差し替える（省略したものは無害な `vi.fn()`）
  */
 function setup(existingCards: JMAQuake[] = [], spies: {
-  closeDistributionOnQuakeReport?: (eventKey: string) => void
+  closeOverlayOnQuakeReport?: (eventKey: string, eventId: string | null) => void
   selectQuake?: (id: string | null) => void
 } = {}) {
   const settings = { ...DEFAULTS,
@@ -118,7 +118,7 @@ function setup(existingCards: JMAQuake[] = [], spies: {
     quakeSpeakingCard: null,
     expandPanelForSpecialInfo: vi.fn(),
     selectQuake: spies.selectQuake ?? vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(),
-    closeDistributionOnQuakeReport: spies.closeDistributionOnQuakeReport ?? vi.fn(),
+    closeOverlayOnQuakeReport: spies.closeOverlayOnQuakeReport ?? vi.fn(),
   }))
   return result.current.handleLiveEvent
 }
@@ -226,39 +226,48 @@ describe('地震情報のウィンドウタイトル', () => {
   })
 })
 
-// 分布モードは発表値（区域塗り・観測点ドット）を引っ込めるモードなので、開いたままだと
-// 続報で震度がどこまで変わったのかが地図に現れない。**同じ地震の続報でも閉じる**ことを
-// 固定する（判定そのものは `utils/quakeOverlay.test.ts`。ここで見るのは配線）。
-describe('地震情報を受けたら震度分布モードを閉じる', () => {
+// 分布モードと地震カードの長周期は発表値（区域塗り・観測点ドット）を引っ込める表示なので、
+// 開いたままだと続報で震度がどこまで変わったのかが地図に現れない。**同じ地震の続報でも閉じる**
+// ことを固定する（判定そのものは `utils/quakeOverlay.test.ts`。ここで見るのは配線）。
+describe('地震情報を受けたら震度分布モード・長周期を閉じる', () => {
   // 正: 同じ地震の続報でも閉じる要求が出る
   it('同じ地震の続報でも要求が出る', async () => {
-    const closeDistribution = vi.fn()
+    const closeOverlay = vi.fn()
     const first = makeQuake({ type: '各地の震度情報' })
-    const handle = setup([first], { closeDistributionOnQuakeReport: closeDistribution })
+    const handle = setup([first], { closeOverlayOnQuakeReport: closeOverlay })
     handle(makeQuake({ type: '各地の震度情報', addr: '石川県加賀' }))
     await settle()
-    expect(closeDistribution).toHaveBeenCalledTimes(1)
-    // 鍵は選択と同じもの（別々に組むと、閉じる相手を取り違える）
-    expect(closeDistribution).toHaveBeenCalledWith(quakeEventKey(first))
+    expect(closeOverlay).toHaveBeenCalledTimes(1)
+    // 鍵は選択と同じもの（別々に組むと、閉じる相手を取り違える）。EventID を持たない電文なので長周期の鍵は null
+    expect(closeOverlay).toHaveBeenCalledWith(quakeEventKey(first), null)
+  })
+
+  // 正: 長周期の照合には電文の EventID を渡す（長周期の表示は EventID で持つ。カードの鍵では照合できない）
+  it('長周期の照合には電文の EventID を渡す', async () => {
+    const closeOverlay = vi.fn()
+    const handle = setup([], { closeOverlayOnQuakeReport: closeOverlay })
+    handle({ ...makeQuake({ type: '各地の震度情報' }), id: 'dmdata-quake-20261218215508-abc' })
+    await settle()
+    expect(closeOverlay).toHaveBeenCalledWith('20261218215508', '20261218215508')
   })
 
   // 対照: 取消電文では出さない（取消は選択が外れるので、閉じるのは選択側の仕事）
   it('取消電文では要求を出さない', async () => {
-    const closeDistribution = vi.fn()
-    const handle = setup([], { closeDistributionOnQuakeReport: closeDistribution })
+    const closeOverlay = vi.fn()
+    const handle = setup([], { closeOverlayOnQuakeReport: closeOverlay })
     handle({ ...makeQuake({ type: '各地の震度情報' }), cancelled: true })
     await settle()
-    expect(closeDistribution).not.toHaveBeenCalled()
+    expect(closeOverlay).not.toHaveBeenCalled()
   })
 
   // 安全弁: 震度を伝えない電文（震源情報）でも出す。ユーザーの選択（すべての地震電文で閉じる）
   // をここで固定する —— 種別で絞る形に戻すと、この行が落ちる
   it('震度を伝えない電文でも要求を出す', async () => {
-    const closeDistribution = vi.fn()
-    const handle = setup([], { closeDistributionOnQuakeReport: closeDistribution })
+    const closeOverlay = vi.fn()
+    const handle = setup([], { closeOverlayOnQuakeReport: closeOverlay })
     handle(makeQuake({ type: '震源情報', maxScale: -1 }))
     await settle()
-    expect(closeDistribution).toHaveBeenCalledTimes(1)
+    expect(closeOverlay).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -276,47 +285,47 @@ describe('地震情報を受けたら震度分布モードを閉じる', () => {
 describe('据え置きの印が立った地震情報', () => {
   // 正: 音・読み上げ・タイトルに加え、カードの選択と分布モードのクローズも起こさない。
   it('音・読み上げ・タイトル・カードの選択・分布モードのクローズを起こさない', async () => {
-    const closeDistributionOnQuakeReport = vi.fn()
+    const closeOverlayOnQuakeReport = vi.fn()
     const selectQuake = vi.fn()
-    const handle = setup([], { closeDistributionOnQuakeReport, selectQuake })
+    const handle = setup([], { closeOverlayOnQuakeReport, selectQuake })
 
     handle(makeQuake({ type: '震度速報' }), { quakeHeldBack: true })
     await settle()
 
     expect(spokenTexts()).toEqual([])
     expect(titles).toEqual([])
-    expect(closeDistributionOnQuakeReport).not.toHaveBeenCalled()
+    expect(closeOverlayOnQuakeReport).not.toHaveBeenCalled()
     expect(selectQuake).not.toHaveBeenCalled()
   })
 
   // 対照: 印が無ければ従来どおりすべて起きる（止める範囲が広がっていない）
   it('印が無ければ読み上げ・タイトル・選択・分布モードのクローズも従来どおり', async () => {
-    const closeDistributionOnQuakeReport = vi.fn()
+    const closeOverlayOnQuakeReport = vi.fn()
     const selectQuake = vi.fn()
-    const handle = setup([], { closeDistributionOnQuakeReport, selectQuake })
+    const handle = setup([], { closeOverlayOnQuakeReport, selectQuake })
 
     handle(makeQuake({ type: '震度速報' }))
     await settle()
 
     expect(spokenTexts()).toHaveLength(1)
     expect(titles).toHaveLength(1)
-    expect(closeDistributionOnQuakeReport).toHaveBeenCalledTimes(1)
+    expect(closeOverlayOnQuakeReport).toHaveBeenCalledTimes(1)
     expect(selectQuake).toHaveBeenCalledTimes(1)
   })
 
   // 安全弁: 据え置きの印は呼び出しごとに渡される値で、内部状態に焼き付いて以後ずっと
   // 止まり続けることはない（印の無い次の報は通常どおり処理される）。
   it('据え置きの直後でも、印の無い次の報は通常どおり処理する', async () => {
-    const closeDistributionOnQuakeReport = vi.fn()
+    const closeOverlayOnQuakeReport = vi.fn()
     const selectQuake = vi.fn()
-    const handle = setup([], { closeDistributionOnQuakeReport, selectQuake })
+    const handle = setup([], { closeOverlayOnQuakeReport, selectQuake })
 
     handle(makeQuake({ type: '震度速報' }), { quakeHeldBack: true })
     await settle()
     handle(makeQuake({ type: '震源情報' }))
     await settle()
 
-    expect(closeDistributionOnQuakeReport).toHaveBeenCalledTimes(1)
+    expect(closeOverlayOnQuakeReport).toHaveBeenCalledTimes(1)
     expect(selectQuake).toHaveBeenCalledTimes(1)
   })
 })

@@ -20,10 +20,10 @@ import { log } from './logger'
 // **トップレベルで読む。** `testData` は実電文由来の JSON を静的に取り込むので、テスト本体の
 // 中で初めて読むとその待ちが 1 件目の所要時間へ丸ごと乗る（→ CLAUDE.md「検証」）。
 import {
-  first, telegramQuakes, telegramLpgms, telegramTsunamis, telegramNankais, telegramCommentaries, telegramKohatsus,
+  first, last, telegramQuakes, telegramLpgms, telegramTsunamis, telegramNankais, telegramCommentaries, telegramKohatsus,
 } from '../test-utils/testTelegramFixtures'
 
-const testQuake = first(await telegramQuakes('EARTHQUAKE'), '地震情報')
+const testQuake = last(await telegramQuakes('EARTHQUAKE'), '地震情報')
 const testLpgm = first(await telegramLpgms('EARTHQUAKE'), '長周期地震動に関する観測情報')
 const testTsunami = first(await telegramTsunamis('TSUNAMI_MAJOR_WARNING'), '津波警報')
 const testNankai = first(await telegramNankais('NANKAI_WATCH'), '南海トラフ地震臨時情報')

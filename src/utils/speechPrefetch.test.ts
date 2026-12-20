@@ -18,7 +18,7 @@ import { splitIntoChunks } from './voicevox'
 // **トップレベルで読む。** テスト本体の中で初めて読むと、電文の読み込みが 1 件目の所要時間に
 // 乗って時間切れになる（→ CLAUDE.md「テスト本体の中で対象モジュールを初めて読まないこと」）。
 import {
-  first, telegramNankais, telegramCommentaries, telegramKohatsus,
+  first, last, telegramNankais, telegramCommentaries, telegramKohatsus,
   telegramCounts, telegramNotices, telegramEews, telegramLpgms, telegramQuakes,
 } from '../test-utils/testTelegramFixtures'
 
@@ -29,7 +29,7 @@ const earthquakeCount = first(await telegramCounts('EARTHQUAKE_COUNT'), '地震�
 const quakeNotice = first(await telegramNotices('QUAKE_NOTICE'), '地震・津波に関するお知らせ')
 const eewWarning = first((await telegramEews('EEW_WARNING')).filter(e => e.severity === 'Warning'), '緊急地震速報（警報）')
 const lpgm = first(await telegramLpgms('EARTHQUAKE'), '長周期地震動に関する観測情報')
-const quake = first(await telegramQuakes('EARTHQUAKE'), '地震情報')
+const quake = last(await telegramQuakes('EARTHQUAKE'), '地震情報')
 import type { ReplayPayload } from '../types/replay'
 import type { JMAEstimatedIntensity } from '../types/earthquake'
 

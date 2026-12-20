@@ -273,7 +273,7 @@ function setup(over: { ttsEnabled?: boolean; soundEnabled?: boolean } = {}) {
     earthquakesRef: { current: [] as JMAQuake[] },
     tsunamisRef,
     nankaiActiveRef: { current: false },
-    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), closeDistributionOnQuakeReport: vi.fn(),
+    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), closeOverlayOnQuakeReport: vi.fn(),
     ...spies,
   }))
   // `result.current` は呼ぶたびに引き直す（控えると最初のレンダーの関数に固定される）

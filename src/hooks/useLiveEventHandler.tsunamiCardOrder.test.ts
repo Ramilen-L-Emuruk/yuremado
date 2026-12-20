@@ -106,7 +106,7 @@ function setup(displayed: JMATsunami[] = [], over: Partial<AppSettings> = {}) {
     setActiveTabRealtimeUrgent: vi.fn(), followSpeechTab: vi.fn(), preSpeechTab: vi.fn(() => true),
     quakeSpeakingCard: null,
     expandPanelForSpecialInfo: vi.fn(),
-    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeDistributionOnQuakeReport: vi.fn(),
+    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeOverlayOnQuakeReport: vi.fn(),
   }))
   // `focusedDistrict`（受信時スクロールの送り先）も見るため、フックの戻り値ごと返す。
   // `result.current` を毎回引き直すこと ―― 分割代入で控えると再レンダー前の値に固定される。

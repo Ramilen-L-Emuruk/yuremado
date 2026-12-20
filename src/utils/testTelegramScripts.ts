@@ -71,21 +71,27 @@ const SADO = {
 
 // ───────────────────────── 地震情報 ─────────────────────────
 
+/** 地震テストで、長周期のあと震源・震度に関する情報の報番号 2 を流すまで（ミリ秒）。能登本震の実電文では 1 分後。長周期の表示が開いたのを目で確かめてから閉じるのを見られる長さにしてある。 */
+export const EARTHQUAKE_FOLLOW_UP_DELAY_MS = 10_000
+
 /**
- * 地震テスト（能登本震の震源・震度に関する情報 16:24・報番号 2）。
+ * 地震テスト（能登本震の震源・震度に関する情報 16:16 報番号 1 → 長周期地震動 16:23 → 16:24 報番号 2）。
  *
- * 長周期地震動の観測情報（16:23）も一緒に流す。地震カードに長周期の欄を付けるため、地震情報より後に積む。
+ * 実配信と同じ並び。長周期で地図とカードが長周期の表示へ自動で切り替わり、報番号 2 が届くと閉じて
+ * 震度の表示へ戻る（→ `utils/quakeOverlay.ts` の `closeOverlayOnQuakeReport`。2026-12-20 ユーザー選択
+ * 「地震テストを変える (Recommended)」）。長周期の電文は地震カードに欄を付けるため、地震情報より後に積む。
  */
 export const EARTHQUAKE: TestTelegramScript = {
-  anchor: 0,
+  anchor: 2,
   steps: [
-    { file: NOTO.detail2, headType: 'VXSE53', atMs: 0 },
+    { file: NOTO.detail1, headType: 'VXSE53', atMs: 0 },
     { file: NOTO.lpgm, headType: 'VXSE62', atMs: 0, rewrite: markFirstLgStation },
+    { file: NOTO.detail2, headType: 'VXSE53', atMs: EARTHQUAKE_FOLLOW_UP_DELAY_MS },
   ],
 }
 
 /**
- * 訓練報テスト。地震テストの電文の運用種別（`Control/Status`）だけを「訓練」にする。
+ * 訓練報テスト。地震テストの電文のうち報番号 2 と長周期の 2 通を、運用種別（`Control/Status`）だけ「訓練」にして流す。
  *
  * **気象庁は訓練の電文をヘッダでだけ区別し、中身は本物と同じ形で流す**（→ docs/spec/quake-spec.md §5
  * 「電文の運用種別」）。実配信の訓練報は事前に予告されて流れるもので、こちらの都合では受け取れない。
@@ -2056,7 +2062,7 @@ export const ESTIMATED_INTENSITY_QUAKE_FOLLOW_UP_DELAY_MS = 15_000
  * 実運用では地震から数分後に分布が届き、そのころ地震カードは既に画面にある。同時に流すと、
  * 分布モードを開く側がカードを見つけられない（**引き当ては発現時刻**で、探す先の一覧にまだ
  * 載っていない）。最後の地震情報は、分布モードが閉じて発表値へ戻ることを見るためのもの
- * （→ `utils/quakeOverlay.ts` の `closeDistributionOverlayOnQuakeReport`）。
+ * （→ `utils/quakeOverlay.ts` の `closeOverlayOnQuakeReport`）。
  *
  * **分布だけは合成の二進電文**（`scripts/build-test-estimated-intensity-bufr.ts` が組む。
  * 2026-10-22 ユーザー選択「合成の二進電文を作る」）。この電文は BUFR で、国立情報学研究所の

@@ -64,7 +64,7 @@ function setup(over: { ttsEnabled?: boolean } = {}) {
     earthquakesRef: { current: [card] },
     tsunamisRef: { current: [] },
     nankaiActiveRef: { current: false },
-    selectQuake, openLpgmFromQuake: vi.fn(), closeDistributionOnQuakeReport: vi.fn(),
+    selectQuake, openLpgmFromQuake: vi.fn(), closeOverlayOnQuakeReport: vi.fn(),
     followSpeechTab: vi.fn(), preSpeechTab: vi.fn(() => true), quakeSpeakingCard: null,
     expandPanelForSpecialInfo: vi.fn(), setActiveTabNonRealtime: vi.fn(),
     setActiveTabRealtimeOnUpdate: vi.fn(), setActiveTabRealtimeUrgent: vi.fn(), openEstimatedIntensity: vi.fn(),

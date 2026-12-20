@@ -118,7 +118,7 @@ function setup(overSettings: Partial<AppSettings> = {}) {
     setActiveTabRealtimeUrgent: vi.fn(), followSpeechTab: vi.fn(), preSpeechTab: vi.fn(() => true),
     quakeSpeakingCard,
     expandPanelForSpecialInfo: vi.fn(),
-    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeDistributionOnQuakeReport: vi.fn(),
+    selectQuake: vi.fn(), openLpgmFromQuake: vi.fn(), openEstimatedIntensity: vi.fn(), closeOverlayOnQuakeReport: vi.fn(),
   } as never))
   // `handleLiveEvent` / `resetTracking` は state を更新するので act() で包む。
   const handleLiveEvent: typeof result.current.handleLiveEvent = (...args) => {
