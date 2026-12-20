@@ -21,6 +21,7 @@ vi.mock('../utils/kyoshinImportDb', () => ({
   deleteImportedEvents: vi.fn(),
   listImportedEventSummaries: vi.fn(),
   saveImportedEvent: vi.fn(),
+  saveImportedWaveforms: vi.fn(),
   onImportsChanged: vi.fn(() => () => {}),
   hasImportStorageError: vi.fn(() => false),
 }))
@@ -28,7 +29,7 @@ vi.mock('../utils/kyoshinImportDb', () => ({
 import { findCoveringArchiveSync } from '../services/localArchiveReplay'
 import { buildEventResultFromZip, parseJstTimestamp } from '../utils/knet/buildEventResultFromZip'
 import {
-  countImportedEvents, deleteImportedEvent, deleteImportedEvents, listImportedEventSummaries, saveImportedEvent, hasImportStorageError,
+  countImportedEvents, deleteImportedEvent, deleteImportedEvents, listImportedEventSummaries, saveImportedEvent, saveImportedWaveforms, hasImportStorageError,
   type ImportedEventSummary,
 } from '../utils/kyoshinImportDb'
 import { buildEventResultFromWin32Zip, isWin32Zip } from '../utils/seafloor/buildEventResultFromWin32Zip'
@@ -46,6 +47,7 @@ const mockParseJst = vi.mocked(parseJstTimestamp)
 const mockCount = vi.mocked(countImportedEvents)
 const mockDelete = vi.mocked(deleteImportedEvents)
 const mockSave = vi.mocked(saveImportedEvent)
+const mockSaveWaves = vi.mocked(saveImportedWaveforms)
 const mockHasStorageError = vi.mocked(hasImportStorageError)
 
 const archives: HistoricalArchiveIndex = [
@@ -57,7 +59,7 @@ function makeEvent(originTimeJst: string): EventResult {
 }
 
 function makeBuild(originTimeJst: string, excludedStations = 0) {
-  return { event: makeEvent(originTimeJst), excludedStations, excluded: Array.from({ length: excludedStations }, (_, i) => ({ station: `S${i}`, reason: 'テスト', reasonText: { key: 'knetExcludedUnreadable', args: ['テスト'] } })) }
+  return { event: makeEvent(originTimeJst), excludedStations, excluded: Array.from({ length: excludedStations }, (_, i) => ({ station: `S${i}`, reason: 'テスト', reasonText: { key: 'knetExcludedUnreadable', args: ['テスト'] } })), waveforms: [] }
 }
 
 /** Array.from(files)で回せれば十分なため、実際のFileListは作らずFile配列で代用する。 */
@@ -72,6 +74,7 @@ beforeEach(() => {
   mockListUnbound.mockResolvedValue([])
   mockHasStorageError.mockReturnValue(false)
   mockIsWin32.mockReturnValue(false)
+  mockSaveWaves.mockResolvedValue(true)
 })
 
 describe('useKyoshinImport', () => {
@@ -215,6 +218,39 @@ describe('useKyoshinImport', () => {
 
     expect(result.current.exclusions).toEqual([])
     expect(result.current.errors).toHaveLength(1)
+    // 震度を保存できなければ、波形は保存しに行かない
+    expect(mockSaveWaves).not.toHaveBeenCalled()
+  })
+
+  it('正: 震度を保存してから、生の波形をその地震へ別に保存する', async () => {
+    mockBuildEvent.mockReturnValue(makeBuild('20180618075834', 0))
+    mockParseJst.mockReturnValue(new Date('2018-06-18T07:58:34+09:00'))
+    mockFindCovering.mockReturnValue(archives[0] as HistoricalArchiveMeta)
+    mockSave.mockResolvedValue(true)
+
+    const { result } = renderHook(() => useKyoshinImport(archives))
+    await act(async () => {
+      await result.current.importFiles(fakeFileList([new File([new Uint8Array([1])], 'osaka.zip')]))
+    })
+
+    expect(mockSaveWaves).toHaveBeenCalledWith('2018-osaka', '20180618075834', [])
+    expect(result.current.errors).toEqual([])
+  })
+
+  it('安全弁: 波形だけ保存できなければ、震度は残して「波形を保存できなかった」を出す', async () => {
+    mockBuildEvent.mockReturnValue(makeBuild('20180618075834', 0))
+    mockParseJst.mockReturnValue(new Date('2018-06-18T07:58:34+09:00'))
+    mockFindCovering.mockReturnValue(archives[0] as HistoricalArchiveMeta)
+    mockSave.mockResolvedValue(true)
+    mockSaveWaves.mockResolvedValue(false)
+
+    const { result } = renderHook(() => useKyoshinImport(archives))
+    await act(async () => {
+      await result.current.importFiles(fakeFileList([new File([new Uint8Array([1])], 'osaka.zip')]))
+    })
+
+    expect(mockSave).toHaveBeenCalledTimes(1)
+    expect(result.current.errors).toEqual([{ fileName: 'osaka.zip', kind: 'waveSaveFailed' }])
   })
 
   it('正: deleteArchiveが成功すればdeleteFailedはfalseのまま', async () => {

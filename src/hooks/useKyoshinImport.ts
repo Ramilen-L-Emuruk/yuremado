@@ -13,13 +13,15 @@ import { STEP_SEC_DEFAULT } from '../utils/knet/intensityCommon'
 import { buildEventResultFromWin32Zip, isWin32Zip } from '../utils/seafloor/buildEventResultFromWin32Zip'
 import {
   countImportedEvents, deleteImportedEvent, deleteImportedEvents, hasImportStorageError, listImportedEventSummaries, onImportsChanged,
-  saveImportedEvent, UNBOUND_IMPORT_ARCHIVE_ID, type ImportedEventSummary,
+  saveImportedEvent, saveImportedWaveforms, UNBOUND_IMPORT_ARCHIVE_ID, type ImportedEventSummary,
 } from '../utils/kyoshinImportDb'
 
 export interface KyoshinImportSummary {
   archiveId: string
   label: string
   eventCount: number
+  /** 波形を保存していない地震（波形を保存する前の版で読み込んだもの）を含むか */
+  missingWaveforms: boolean
 }
 
 /**
@@ -28,6 +30,8 @@ export interface KyoshinImportSummary {
 export type KyoshinImportFileError =
   /** 端末へ保存できなかった */
   | { fileName: string; kind: 'saveFailed' }
+  /** 震度は保存できたが、生の波形を（全部は）保存できなかった（地図の下端の波形に出せない点がある） */
+  | { fileName: string; kind: 'waveSaveFailed' }
   /**
    * それ以外の失敗。`message` は日本語の文、`error` は投げられたもの（鍵と引数を持てば、画面は言語の辞書で組み直す。
    * → `utils/localizedError.ts` の `screenErrorMessage`）
@@ -70,7 +74,7 @@ export interface UseKyoshinImportResult {
 }
 
 export function useKyoshinImport(historicalArchives: HistoricalArchiveIndex): UseKyoshinImportResult {
-  const [counts, setCounts] = useState<Record<string, number>>({})
+  const [counts, setCounts] = useState<Record<string, { count: number; missingWaveforms: boolean }>>({})
   const [importing, setImporting] = useState(false)
   const [deletingArchiveId, setDeletingArchiveId] = useState<string | null>(null)
   const [errors, setErrors] = useState<KyoshinImportFileError[]>([])
@@ -82,7 +86,12 @@ export function useKyoshinImport(historicalArchives: HistoricalArchiveIndex): Us
 
   const refresh = useCallback(() => {
     void Promise.all([
-      Promise.all(historicalArchives.map(async (a) => [a.id, await countImportedEvents(a.id)] as const)),
+      // 件数のほかに、波形を保存していない地震があるかを見る（一覧で「波形なし」を知らせる）。要約だけを読み、波形は読まない
+      Promise.all(historicalArchives.map(async (a) => {
+        const count = await countImportedEvents(a.id)
+        const list = count > 0 ? await listImportedEventSummaries(a.id) : []
+        return [a.id, { count, missingWaveforms: list.some((s) => !((s.waveformCount ?? 0) > 0)) }] as const
+      })),
       listImportedEventSummaries(UNBOUND_IMPORT_ARCHIVE_ID),
     ])
       .then(([pairs, unboundList]) => {
@@ -103,7 +112,10 @@ export function useKyoshinImport(historicalArchives: HistoricalArchiveIndex): Us
   const archiveWords = useMessages().settings.replay.archives
   const summaries = useMemo<KyoshinImportSummary[]>(
     () => historicalArchives
-      .map((a) => ({ archiveId: a.id, label: historicalArchiveLabel(a, archiveWords), eventCount: counts[a.id] ?? 0 }))
+      .map((a) => ({
+        archiveId: a.id, label: historicalArchiveLabel(a, archiveWords),
+        eventCount: counts[a.id]?.count ?? 0, missingWaveforms: counts[a.id]?.missingWaveforms ?? false,
+      }))
       .filter((s) => s.eventCount > 0),
     [historicalArchives, counts, archiveWords],
   )
@@ -120,14 +132,19 @@ export function useKyoshinImport(historicalArchives: HistoricalArchiveIndex): Us
         try {
           const zip = new Uint8Array(await file.arrayBuffer())
           // 海底観測網（S-net・DONET・N-net）の WIN32 の ZIP か、K-NET/KiK-net の ASCII の ZIP かを中身の名前で見分ける
-          const { event, excludedStations } = isWin32Zip(zip)
+          const { event, excludedStations, waveforms } = isWin32Zip(zip)
             ? buildEventResultFromWin32Zip(zip, STEP_SEC_DEFAULT)
             : buildEventResultFromZip(zip, STEP_SEC_DEFAULT)
           const originTime = parseJstTimestamp(event.originTimeJst)
           const meta = findCoveringArchiveSync(historicalArchives, originTime, new Date(originTime.getTime() + 1))
-          if (!(await saveImportedEvent(meta?.id ?? UNBOUND_IMPORT_ARCHIVE_ID, event, excludedStations, file.name))) {
+          const archiveId = meta?.id ?? UNBOUND_IMPORT_ARCHIVE_ID
+          if (!(await saveImportedEvent(archiveId, event, excludedStations, file.name))) {
             fileErrors.push({ fileName: file.name, kind: 'saveFailed' })
             continue
+          }
+          // 震度を保存してから、生の波形を別に保存する。入らなくても震度は残し、波形が無いことを知らせる
+          if (!(await saveImportedWaveforms(archiveId, event.originTimeJst, waveforms))) {
+            fileErrors.push({ fileName: file.name, kind: 'waveSaveFailed' })
           }
           // 保存まで済んだものだけ知らせる（失敗したファイルはエラーの側に出る）
           if (excludedStations > 0) fileExclusions.push({ fileName: file.name, excludedStations })

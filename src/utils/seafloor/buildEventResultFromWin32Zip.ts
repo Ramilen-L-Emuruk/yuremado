@@ -15,6 +15,7 @@
 import { unzipSync } from 'fflate'
 import { computeRealtimeIntensityTimeSeries } from '../knet/realtimeIntensity'
 import type { EventResult, StationSeries } from '../knet/kyoshinEventMerge'
+import type { StationWaveform } from '../knet/stationWaveform'
 import { keyedError } from '../keyedError'
 import { log } from '../logger'
 import { contiguousRuns, parseWin32Files, Win32FormatError, type Win32Channel } from './win32'
@@ -53,6 +54,8 @@ export interface Win32ZipEventBuild {
   excluded: Win32StationNote[]
   /** 3 成分がそろわないので取り込まなかった観測点と理由（数には入れず、記録だけに残す） */
   incomplete: Win32StationNote[]
+  /** 取り込んだ観測点（`event.stationSeries` と同じ顔ぶれ）の生の波形（加速度計の 3 成分・抜けた秒は NaN） */
+  waveforms: StationWaveform[]
 }
 
 /**
@@ -133,6 +136,7 @@ export function buildEventResultFromWin32Zip(zip: Uint8Array, stepSec: number): 
   }
 
   const stationSeries: StationSeries[] = []
+  const waveforms: StationWaveform[] = []
   const excluded: Win32StationNote[] = []
   const incomplete: Win32StationNote[] = []
   const gapped: Win32StationNote[] = []
@@ -168,13 +172,20 @@ export function buildEventResultFromWin32Zip(zip: Uint8Array, stepSec: number): 
     const points: StationSeries['points'] = []
     let stationStartMs = Infinity
     let failure: string | null = null
+    // 地図の下端に出す波形は、最初のまとまりの頭から最後のまとまりの終わりまでを 1 本にし、抜けた秒は NaN で空ける
+    const spanStartMs = runs[0].startMs
+    const lastRun = runs[runs.length - 1]
+    const spanSamples = ((lastRun.startMs - spanStartMs) / 1000 + lastRun.seconds) * hz
+    const wave = [0, 1, 2].map(() => new Float32Array(spanSamples).fill(NaN)) as unknown as [Float32Array, Float32Array, Float32Array]
     for (const run of runs) {
+      const offset = ((run.startMs - spanStartMs) / 1000) * hz
       const gal = [w0, w1, w2].map((w, ci) => {
         const out = new Array<number>(run.seconds * hz)
         for (let s = 0; s < run.seconds; s++) {
           const values = w.seconds.get(run.startMs + s * 1000)!
           for (let j = 0; j < hz; j++) out[s * hz + j] = values[j] * k[ci]
         }
+        wave[ci].set(out, offset)
         return out
       })
       try {
@@ -198,6 +209,7 @@ export function buildEventResultFromWin32Zip(zip: Uint8Array, stepSec: number): 
       points,
       seafloorNetwork: network,
     })
+    waveforms.push({ stationCode: station, startMs: spanStartMs, samplingHz: hz, gal: wave })
   }
   logNotes('外した観測点', network, excluded)
   logNotes('3 成分がそろわないので取り込まなかった観測点', network, incomplete)
@@ -214,5 +226,6 @@ export function buildEventResultFromWin32Zip(zip: Uint8Array, stepSec: number): 
     excludedStations: excluded.length,
     excluded,
     incomplete,
+    waveforms,
   }
 }

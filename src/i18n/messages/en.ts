@@ -1991,6 +1991,8 @@ export const en: Messages = {
         description: 'When on, real-time intensity during playback comes only from the loaded waveforms. Times without waveforms stay blank, and no other source is used. Telegrams are received as before.',
       },
       saveFailed: 'Could not save (storage may not be available on this device)',
+      waveSaveFailed: 'Intensities were saved, but the waveforms could not be saved (the device may be low on storage)',
+      noWaveform: 'No waveforms (please import again)',
       deleteFailed: 'Could not delete (storage may not be available on this device)',
     },
     diag: {
@@ -2165,6 +2167,7 @@ export const en: Messages = {
   },
   waveChart: {
     stale: 'Waveform interrupted',
+    importedNoRecord: 'No record',
     publicRefused: 'Public stations: connection limit',
     composite: 'Composite',
     sensorLane: 'Single sensor',

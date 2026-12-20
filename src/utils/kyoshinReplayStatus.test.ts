@@ -12,9 +12,10 @@ const found: Extract<LocalKyoshinLoadReport, { kind: 'found' }> = {
   ranges,
   seafloor: null,
   quietFill: [],
+  stationCodes: [],
   events: [
-    { importId: 'a', archiveId: 'imported-waveforms', originTimeJst: '20261218215500', stationCount: 600, excludedStations: 3, startMs: 1000, endMs: 5000 },
-    { importId: 'b', archiveId: 'imported-waveforms', originTimeJst: '20261218220000', stationCount: 7, excludedStations: 0, startMs: 20_000, endMs: 30_000 },
+    { importId: 'a', archiveId: 'imported-waveforms', originTimeJst: '20261218215500', stationCount: 600, excludedStations: 3, startMs: 1000, endMs: 5000, peakIntensities: {} },
+    { importId: 'b', archiveId: 'imported-waveforms', originTimeJst: '20261218220000', stationCount: 7, excludedStations: 0, startMs: 20_000, endMs: 30_000, peakIntensities: {} },
   ],
 }
 

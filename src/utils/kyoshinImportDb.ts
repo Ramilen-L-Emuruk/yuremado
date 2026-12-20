@@ -13,6 +13,7 @@
  */
 import { mergeEvents, type EventResult } from './knet/kyoshinEventMerge'
 import { KNET_PRETRIGGER_SEC } from './knet/knetAscii'
+import type { StationWaveform } from './knet/stationWaveform'
 import type { LocalKyoshinArchive } from '../types/localKyoshinArchive'
 import { log } from './logger'
 
@@ -20,12 +21,27 @@ const DB_NAME = 'kyoshin-imports'
 /**
  * 版 2 で要約の入れ物（`summaries`）を足した。版 3 で、記録の先頭を `Record Time` の 15 秒前に直す前に保存した波形の
  * 時刻を 15 秒早めた（`recordStartCorrected` の無い記録だけ。→ `knet/knetAscii.ts` の `KNET_PRETRIGGER_SEC`）。
- * どちらも開いたときに、版を上げる同じトランザクションの中で直す
+ * どちらも開いたときに、版を上げる同じトランザクションの中で直す。版 4 で観測点ごとの生の波形の入れ物（`waveforms`）を足した
+ * （それより前に読み込んだ記録には波形が無い。地図の下端に出すには ZIP を読み込み直す）
  */
-const DB_VERSION = 3
+const DB_VERSION = 4
 const STORE = 'events'
 const SUMMARY_STORE = 'summaries'
+/**
+ * 観測点ごとの生の波形（地図の下端の波形に出す。→ `knet/stationWaveform.ts`）。1 地震で 100 MB 前後になるので、震度の記録とは
+ * 別の行に置き、出す観測点の分だけを読む。鍵は `${importId}\u0000${stationCode}`（地震ごとにまとめて消せる）
+ */
+const WAVE_STORE = 'waveforms'
 const INDEX_BY_ARCHIVE = 'by_archiveId'
+
+interface StoredWaveform extends StationWaveform {
+  key: string
+  importId: string
+}
+
+const waveKey = (importId: string, stationCode: string) => `${importId}\u0000${stationCode}`
+/** その地震の波形の行すべて */
+const waveRangeOf = (importId: string) => IDBKeyRange.bound(`${importId}\u0000`, `${importId}\u0001`, false, true)
 
 /**
  * 収録済みの地震（`public/data/historical-archives/index.json`）のどれにも当たらない波形を保存するときの `archiveId`。
@@ -92,6 +108,11 @@ export interface ImportedEventSummary {
    * 網の名前を数え始める前に保存した要約には無い（陸の記録として扱う）
    */
   seafloorNetworks?: readonly string[]
+  /**
+   * 生の波形を保存した観測点の数（地図の下端の波形に出せる点）。波形を保存する前の版で読み込んだ記録には無い（0 と同じ扱い。
+   * 設定の窓の一覧で「波形なし」と知らせる）
+   */
+  waveformCount?: number
 }
 
 function summarize(r: StoredKyoshinEvent): ImportedEventSummary {
@@ -185,6 +206,9 @@ function openDb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(SUMMARY_STORE)) {
           const summaries = db.createObjectStore(SUMMARY_STORE, { keyPath: 'importId' })
           summaries.createIndex(INDEX_BY_ARCHIVE, 'archiveId')
+        }
+        if (!db.objectStoreNames.contains(WAVE_STORE)) {
+          db.createObjectStore(WAVE_STORE, { keyPath: 'key' })
         }
         // 版 3 より前の保存は、時刻を直して要約を作り直す（版を上げる同じトランザクションの中で行う）。
         // 版 2 の要約は直す前の時刻で作られているので、要約も全部書き直す
@@ -282,13 +306,20 @@ function tx<T>(storeName: string, mode: IDBTransactionMode, run: (store: IDBObje
   })
 }
 
+/** 保存する地震の `importId`（同じ地震の ZIP は 1 件にまとめる） */
+export function importIdOf(archiveId: string, originTimeJst: string): string {
+  return `${archiveId}:${originTimeJst}`
+}
+
 /**
- * 1イベントを保存する。同じ`importId`（同じ地震）が既にあれば観測点を足し合わせる。保存できたかを返す。
+ * 1イベント（震度の時系列）を保存する。同じ`importId`（同じ地震）が既にあれば観測点を足し合わせる。保存できたかを返す。
  * `excludedStations` はこのファイルで外した観測点の数、`fileName` は同じファイルの読み込み直しを見分けるための名前。
+ * 生の波形は {@link saveImportedWaveforms} で、この後に別に保存する（波形が入らなくても震度は残す。
+ * 2026-12-20 ユーザー選択「震度を先に保存する (Recommended)」）。
  */
 export async function saveImportedEvent(archiveId: string, event: EventResult, excludedStations: number, fileName: string): Promise<boolean> {
   const incoming: StoredKyoshinEvent = {
-    importId: `${archiveId}:${event.originTimeJst}`,
+    importId: importIdOf(archiveId, event.originTimeJst),
     archiveId,
     originTimeJst: event.originTimeJst,
     importedAtMs: Date.now(),
@@ -299,20 +330,75 @@ export async function saveImportedEvent(archiveId: string, event: EventResult, e
   try {
     await txMulti<true>([STORE, SUMMARY_STORE], 'readwrite', (t, done) => {
       const events = t.objectStore(STORE)
+      const summaries = t.objectStore(SUMMARY_STORE)
       const getReq = events.get(incoming.importId)
+      const prevSummaryReq = summaries.get(incoming.importId)
       getReq.onsuccess = () => {
-        const prev = getReq.result as StoredKyoshinEvent | undefined
-        const record = prev ? mergeSameEvent(prev, incoming) : incoming
-        events.put(record)
-        t.objectStore(SUMMARY_STORE).put(summarize(record))
-        done(true)
+        prevSummaryReq.onsuccess = () => {
+          const prev = getReq.result as StoredKyoshinEvent | undefined
+          const record = prev ? mergeSameEvent(prev, incoming) : incoming
+          events.put(record)
+          // 波形の数は波形を保存した後に数え直す。それまでは前の数を残す（同じ地震に別の ZIP を足したとき、前の波形は残っている）
+          const prevSummary = prevSummaryReq.result as ImportedEventSummary | undefined
+          summaries.put({ ...summarize(record), ...(prevSummary?.waveformCount != null ? { waveformCount: prevSummary.waveformCount } : {}) })
+          done(true)
+        }
       }
     })
-  } catch {
+  } catch (e) {
+    log.error(`[kyoshin-import] 震度の記録を保存できなかった（${incoming.importId}・${fileName}）`, e)
     return false
   }
   notifyChanged()
   return true
+}
+
+/** 波形を 1 回のトランザクションで書く観測点の数（同時に複製して抱える量を抑える。1 点は 5 分の記録で約 360 KB） */
+const WAVE_SAVE_CHUNK = 50
+
+/**
+ * 観測点ごとの生の波形を保存する（同じ地震・同じ観測点の波形は置き換える）。{@link saveImportedEvent} の後に呼ぶ。
+ * {@link WAVE_SAVE_CHUNK} 点ずつ別のトランザクションで書き、最後に地震の要約へ保存した波形の数を書く。
+ * すべて保存できたかを返す（途中で失敗したら、そこまでに書いた分は残る。要約の数はそのとき保存できていた分）。
+ */
+export async function saveImportedWaveforms(archiveId: string, originTimeJst: string, waveforms: readonly StationWaveform[]): Promise<boolean> {
+  const importId = importIdOf(archiveId, originTimeJst)
+  let ok = true
+  for (let i = 0; i < waveforms.length && ok; i += WAVE_SAVE_CHUNK) {
+    const chunk = waveforms.slice(i, i + WAVE_SAVE_CHUNK)
+    try {
+      await txMulti<true>([WAVE_STORE], 'readwrite', (t, done) => {
+        const waves = t.objectStore(WAVE_STORE)
+        for (const w of chunk) {
+          const row: StoredWaveform = { ...w, key: waveKey(importId, w.stationCode), importId }
+          waves.put(row)
+        }
+        done(true)
+      })
+    } catch (e) {
+      log.error(`[kyoshin-import] 波形を保存できなかった（${importId}・${i + 1}〜${i + chunk.length} 点目 / ${waveforms.length} 点）`, e)
+      ok = false
+    }
+  }
+  try {
+    await txMulti<true>([WAVE_STORE, SUMMARY_STORE], 'readwrite', (t, done) => {
+      const countReq = t.objectStore(WAVE_STORE).count(waveRangeOf(importId))
+      const summaries = t.objectStore(SUMMARY_STORE)
+      const summaryReq = summaries.get(importId)
+      countReq.onsuccess = () => {
+        summaryReq.onsuccess = () => {
+          const summary = summaryReq.result as ImportedEventSummary | undefined
+          if (summary) summaries.put({ ...summary, waveformCount: countReq.result })
+          done(true)
+        }
+      }
+    })
+  } catch (e) {
+    log.error(`[kyoshin-import] 保存した波形の数を要約へ書けなかった（${importId}）`, e)
+    ok = false
+  }
+  notifyChanged()
+  return ok
 }
 
 /**
@@ -356,12 +442,13 @@ export async function deleteImportedEvents(archiveId: string): Promise<boolean> 
   return ok
 }
 
-/** 1 件を波形と要約の両方から消す。 */
+/** 1 件を震度の記録・要約・生の波形のすべてから消す。 */
 async function deleteByKey(key: IDBValidKey): Promise<boolean> {
   try {
-    await txMulti<true>([STORE, SUMMARY_STORE], 'readwrite', (t, done) => {
+    await txMulti<true>([STORE, SUMMARY_STORE, WAVE_STORE], 'readwrite', (t, done) => {
       t.objectStore(STORE).delete(key)
       t.objectStore(SUMMARY_STORE).delete(key)
+      t.objectStore(WAVE_STORE).delete(waveRangeOf(String(key)))
       done(true)
     })
     return true
@@ -392,11 +479,30 @@ export async function deleteImportedEvent(importId: string): Promise<boolean> {
   return ok
 }
 
-/** 読み込んだ波形をすべて（どのアーカイブに紐づくかを問わず）合わせたもの。 */
+/** 合わせた地震 1 件ぶんの要約と、観測点ごとのいちばん大きいリアルタイム震度（読み出すたびに数える。保存はしない）。 */
+export interface ImportedEventDetail extends ImportedEventSummary {
+  /**
+   * 観測点コード → その地震の記録でいちばん大きいリアルタイム震度（計算できた秒が無い点は入れない）。
+   * 地図の下端の波形が観測点を選ぶのに使う（段に丸めると同じ値が並ぶので、丸める前の値で比べる）
+   */
+  peakIntensities: Record<string, number>
+}
+
+function detailOf(r: StoredKyoshinEvent): ImportedEventDetail {
+  const peakIntensities: Record<string, number> = {}
+  for (const s of r.event.stationSeries) {
+    let peak = -Infinity
+    for (const p of s.points) if (p.intensity !== null && p.intensity > peak) peak = p.intensity
+    if (Number.isFinite(peak)) peakIntensities[s.stationCode] = peak
+  }
+  return { ...summarize(r), peakIntensities }
+}
+
+/** 読み込んだ波形を合わせたもの。 */
 export interface MergedImportedArchive {
   archive: LocalKyoshinArchive
   /** 合わせた波形ごとの要約（発生時刻の昇順） */
-  events: ImportedEventSummary[]
+  events: ImportedEventDetail[]
 }
 
 /**
@@ -412,7 +518,7 @@ export async function getMergedAllImportedArchive(id: string, stepSec: number): 
   const { stationOrder, siteCoords, seafloor, frames } = mergeEvents(records.map((r) => r.event), stepSec)
   return {
     archive: { id, sites: siteCoords, stationCodes: stationOrder, frames, ...(seafloor.some((v) => v) ? { seafloor } : {}) },
-    events: records.map(summarize),
+    events: records.map(detailOf),
   }
 }
 
@@ -422,9 +528,35 @@ export async function getMergedAllImportedArchive(id: string, stepSec: number): 
  * **読み取り自体に失敗した場合はrejectする**（呼び出し側 `kyoshinLocalArchiveSource.ts` の
  * `loadFromImportDb` が「未インポート」と区別して`setStalled(true)`を発火できるようにするため）。
  */
-export async function getMergedKyoshinArchive(archiveId: string, stepSec: number): Promise<LocalKyoshinArchive | null> {
-  const events = await listImportedEvents(archiveId)
-  if (events.length === 0) return null
-  const { stationOrder, siteCoords, seafloor, frames } = mergeEvents(events, stepSec)
-  return { id: archiveId, sites: siteCoords, stationCodes: stationOrder, frames, ...(seafloor.some((v) => v) ? { seafloor } : {}) }
+export async function getMergedKyoshinArchive(archiveId: string, stepSec: number): Promise<MergedImportedArchive | null> {
+  const records = (await tx<StoredKyoshinEvent[]>(STORE, 'readonly', (s) =>
+    s.index(INDEX_BY_ARCHIVE).getAll(IDBKeyRange.only(archiveId)) as IDBRequest<StoredKyoshinEvent[]>,
+  )).sort((a, b) => a.originTimeJst.localeCompare(b.originTimeJst))
+  if (records.length === 0) return null
+  const { stationOrder, siteCoords, seafloor, frames } = mergeEvents(records.map((r) => r.event), stepSec)
+  return {
+    archive: { id: archiveId, sites: siteCoords, stationCodes: stationOrder, frames, ...(seafloor.some((v) => v) ? { seafloor } : {}) },
+    events: records.map(detailOf),
+  }
+}
+
+/**
+ * 1 つの地震（`importId`）の 1 観測点の生の波形。地図の下端の波形が、再生している地震の、出す観測点の分だけを読む。
+ * 保存していなければ `null`（版 4 より前に読み込んだ記録など）。**読み取りに失敗したら reject**（「波形が無い」と区別する）。
+ */
+export async function readImportedWaveform(importId: string, stationCode: string): Promise<StationWaveform | null> {
+  const row = await tx<StoredWaveform | undefined>(WAVE_STORE, 'readonly', (s) =>
+    s.get(waveKey(importId, stationCode)) as IDBRequest<StoredWaveform | undefined>,
+  )
+  if (row === undefined) return null
+  const { stationCode: code, startMs, samplingHz, gal } = row
+  return { stationCode: code, startMs, samplingHz, gal }
+}
+
+/**
+ * 1 つの地震（`importId`）について保存した波形の観測点数。0 なら、その地震は波形を保存していない（版 4 より前に読み込んだ記録）。
+ * **読み取りに失敗したら reject**。
+ */
+export async function countImportedWaveforms(importId: string): Promise<number> {
+  return tx<number>(WAVE_STORE, 'readonly', (s) => s.count(waveRangeOf(importId)))
 }

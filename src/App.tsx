@@ -37,7 +37,8 @@ import { useQuakeOriginSeconds } from './hooks/useQuakeOriginSeconds'
 import { SeismoWaveChart } from './components/SeismoWaveChart'
 import { hasWaveChartRows } from './components/SeismoWaveChart/chartRows'
 import { useSeismoWaveVisibility } from './hooks/useSeismoWaveVisibility'
-import { usePublicWaves } from './hooks/usePublicWaves'
+import { strongestDetection, usePublicWaves } from './hooks/usePublicWaves'
+import { useImportedWaves } from './hooks/useImportedWaves'
 import type { PublicStationMarker } from './components/Map/PublicStationMarkersGL'
 import { EarthquakeTab } from './components/EarthquakeTab'
 import { RealtimeTab } from './components/RealtimeTab'
@@ -2794,6 +2795,8 @@ export function App() {
     if (statusPick == null) return { kind: 'none' }
     return { kind: 'found', stationCount: statusStations, startMs: statusPick.range.startMs, endMs: statusPick.range.endMs, inRange: statusPick.inRange }
   }, [statusLineKind, statusStations, statusPick?.range.startMs, statusPick?.range.endMs, statusPick?.inRange]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 下部の波形に手で指定した観測点（録画の道具が `__replay.setWaveStations` で渡す。空なら選び方に任せる）
+  const [waveStationCodes, setWaveStationCodes] = useState<readonly string[]>([])
   // 録画の道具が読む口（下の `__replay`）は呼ばれた時点の値で組むので、組む材料を ref に置く
   const kyoshinStatusInputRef = useRef({ importedOnly: replayImportedKyoshinOnly, timeOffset: replayTimeOffset, localArchiveId: localKyoshinArchiveId, load: kyoshinLocalLoad, updateSetting })
   useEffect(() => {
@@ -2823,9 +2826,26 @@ export function App() {
       if (source !== 'imported' && source !== 'default') throw new Error(`取得元は 'imported' か 'default' で指定してください: ${String(source)}`)
       kyoshinStatusInputRef.current.updateSetting('replayImportedKyoshinOnly', source === 'imported')
     }
+    /**
+     * 下部の波形に出す観測点を手で指定する（観測点コードの配列。この順に番号を振る）。`null` か空の配列で選び方へ戻す。
+     * ページを読み込み直すと消える（2026-12-20 ユーザー選択「足す (Recommended)」。→ hooks/useImportedWaves.ts）
+     */
+    replayAccess.setWaveStations = (codes: unknown) => {
+      if (codes === null) {
+        setWaveStationCodes([])
+        return []
+      }
+      if (!Array.isArray(codes) || !codes.every((c) => typeof c === 'string' && c.trim() !== '')) {
+        throw new Error(`観測点は観測点コードの配列か null で指定してください: ${JSON.stringify(codes)}`)
+      }
+      const list = [...new Set(codes.map((c: string) => c.trim()))]
+      setWaveStationCodes(list)
+      return list
+    }
     return () => {
       delete replayAccess.kyoshin
       delete replayAccess.setKyoshinSource
+      delete replayAccess.setWaveStations
     }
   }, [])
   // 強震モニタの揺れ検知は組み合わせの検知器（`utils/kyoshinEnsembleDetector`）で行う。
@@ -3275,14 +3295,37 @@ export function App() {
   // 公開観測点（気象庁の広帯域地震計・EarthScope 経由）の下部の波形（→ hooks/usePublicWaves.ts）。
   //
   // **再生中は再生時刻の分を保存庫から取る**（`docs/public-waveform-design.md` §0）。
+  // 再生の時刻に読み込んだ波形の記録があるか。ある間は、下部の波形を公開観測点から読み込んだ波形へ替える
+  // （2026-12-20 ユーザー選択「K-NET に替える (Recommended)」。→ hooks/useImportedWaves.ts）
+  const importedWavesActive = replayTimeOffset !== null && kyoshinLocalLoad?.kind === 'found' && statusPick?.inRange === true
+  const publicWaveEewList = pickPublicWaveEews(psWave, eewsForMap)
+  // 再生している地震（画面の震度の時刻を記録の期間に含む、読み込んだ地震）。記録が重なっていれば、後から始まった地震を取る
+  // （本震の記録の途中で始まった余震の記録など）
+  const importedNowMs = statusDataMs
+  const importedEvent = kyoshinLocalLoad?.kind === 'found' && importedNowMs != null
+    ? [...kyoshinLocalLoad.events].reverse().find((e) => e.startMs != null && e.endMs != null && e.startMs <= importedNowMs && importedNowMs <= e.endMs) ?? null
+    : null
+  const importedWaves = useImportedWaves({
+    enabled: importedWavesActive,
+    importId: importedEvent?.importId ?? null,
+    lagMs: REPLAY_RELEASE_LAG_MS,
+    stationCodes: kyoshinLocalLoad?.kind === 'found' ? kyoshinLocalLoad.stationCodes : null,
+    sites: kyoshin.sites,
+    peaks: importedEvent?.peakIntensities ?? null,
+    manualCodes: waveStationCodes,
+    shaking: publicWaveEewList.length > 0 || strongestDetection(kyoshinView.detectedPoints) !== null,
+    replayOffsetMs: replayTimeOffset,
+  })
   const publicWaves = usePublicWaves({
-    // 設定「公開観測点の波形を表示」がオフなら繋がない・取らない（地図の印もこれと地震カードから作るので一緒に消える）
-    enabled: settings.publicWaveEnabled,
+    // 設定「公開観測点の波形を表示」がオフなら繋がない・取らない（地図の印もこれと地震カードから作るので一緒に消える）。
+    // 読み込んだ波形に替えている間も取らない。替えるのは、再生している地震に波形を保存してあるときだけ
+    // （波形を保存する前の版で読み込んだ記録なら、公開観測点の段のまま。数え終えるまでは替える側に置き、取りに行かない）
+    enabled: settings.publicWaveEnabled && !importedWaves.active,
     replayOffsetMs: replayTimeOffset,
     spanSec: settings.waveSpanSec,
     alwaysConnected: settings.publicWaveAlwaysConnected,
     // 発表中の速報すべてで地震ごとに選んで合わせる。予報円を描かない速報（仮定震源要素・深さ不明）も含む（→ `pickPublicWaveEews`）。
-    eews: pickPublicWaveEews(psWave, eewsForMap),
+    eews: publicWaveEewList,
     detectedPoints: kyoshinView.detectedPoints,
   })
 
@@ -3428,7 +3471,14 @@ export function App() {
   // 地図の公開観測点の印。**下部の波形を出している間はそちらを優先し**、出していなければ開いている地震カードの観測点を出す
   // （2026-10-15 ユーザー決定）。
   const openedPublicWaves = selectedQuakeKey === null ? undefined : publicQuakeWaves.get(selectedQuakeKey)
-  const publicStationMarkers: readonly PublicStationMarker[] = publicWaves.visible
+  // 読み込んだ波形を下部に出している間は、地図の番号の三角もその観測点にする（名前は観測点コード）
+  const importedStationMarkers = useMemo<PublicStationMarker[]>(
+    () => importedWaves.stations.map((s) => ({ code: s.code, number: s.number, nameJa: s.code, lat: s.lat, lon: s.lon })),
+    [importedWaves.stations],
+  )
+  const publicStationMarkers: readonly PublicStationMarker[] = importedWaves.visible
+    ? importedStationMarkers
+    : publicWaves.visible
     ? publicWaves.stations
     : mapMode === 'quake' && openedPublicWaves !== undefined
       ? openedPublicWaves
@@ -3487,10 +3537,11 @@ export function App() {
   })
   // 地図の下の波形の枠に渡すもの。**出さないなら空・null**（出すかどうかはここで決める）。
   const waveChartStations = showSeismoWave ? seismoView.stations : EMPTY_SEISMO_STATIONS
-  const waveChartPublic = publicWaves.visible ? publicWaves : null
+  const waveChartImported = importedWaves.visible ? importedWaves : null
+  const waveChartPublic = waveChartImported === null && publicWaves.visible ? publicWaves : null
   // 枠が実際に段を描くか。描くと地図の高さが削れ、地図に重ねた帯は画面の下端に届かなくなる。
   // **「出す」と判定しただけでは足りない** —— 段が 0 なら枠は何も描かない（→ SeismoWaveChart/chartRows.ts）。
-  const waveChartDrawn = hasWaveChartRows(waveChartStations, waveChartPublic)
+  const waveChartDrawn = hasWaveChartRows(waveChartStations, waveChartPublic, waveChartImported)
   // 縦積みで波形が出ている間は、パネルを広げるとまず地図が縮み、地図が器の高さの一定の割合まで縮んだ所で
   // 地図と波形が止まり、その先はパネルが下から重なって覆う（→ utils/waveStackLayout.ts。2026-11-04 ユーザー選択）。
   // **パネルの比率は動かさない。** 左右分割では重なりも地図の下限も CSS 側で効かない（`side:` の指定）。
@@ -3764,6 +3815,7 @@ export function App() {
               stations={waveChartStations}
               readWave={seismoView.readLiveWave}
               publicWaves={waveChartPublic}
+              importedWaves={waveChartImported}
               collapsedView={settings.seismoWaveCollapsedView}
               expanded={settings.seismoWaveExpanded}
               onToggleExpanded={toggleSeismoWaveExpanded}

@@ -16,7 +16,7 @@ import type { SiteCoords } from './kyoshin'
 import type { KyoshinFrame, KyoshinSource } from './kyoshinSource'
 import type { LocalKyoshinArchive } from '../types/localKyoshinArchive'
 import { serverDate } from '../utils/clock'
-import { getMergedAllImportedArchive, getMergedKyoshinArchive, onImportsChanged, type ImportedEventSummary } from '../utils/kyoshinImportDb'
+import { getMergedAllImportedArchive, getMergedKyoshinArchive, onImportsChanged, type ImportedEventDetail } from '../utils/kyoshinImportDb'
 import { STEP_SEC_DEFAULT } from '../utils/knet/intensityCommon'
 import { KNET_PRETRIGGER_SEC } from '../utils/knet/knetAscii'
 import { computeQuietFill } from '../utils/knet/recordGapFill'
@@ -76,8 +76,11 @@ export type LocalKyoshinLoadReport =
       frameCount: number
       /** フレームが続いている区間（時刻順）。間の空いた地震は別の区間になる */
       ranges: LocalKyoshinRange[]
-      /** 合わせた波形ごとの要約。静的ファイル（取得スクリプトの出力）から読んだときは空 */
-      events: ImportedEventSummary[]
+      /**
+       * 合わせた波形ごとの要約と、観測点ごとのいちばん大きいリアルタイム震度（地図の下端の波形が観測点を選ぶのに使う）。
+       * 静的ファイル（取得スクリプトの出力）から読んだときは空
+       */
+      events: ImportedEventDetail[]
       /**
        * 観測点ごとに海底の観測網の点か（観測点の並びと同じ順。供給の観測点集合 `sitesKey` に属する）。海底の点が無ければ null。
        * 海底の点は地図に出すだけで、揺れ検知には渡さない
@@ -88,6 +91,8 @@ export type LocalKyoshinLoadReport =
        * 揺れ検知に渡すときだけ、記録の外の時間をこれで埋める（→ `utils/knet/recordGapFill.ts`）
        */
       quietFill: number[]
+      /** 観測点コード（並びは `seafloor` と同じ）。地図の下端の波形が、震度の並びから観測点を引くのに使う */
+      stationCodes: readonly string[]
     }
   | { kind: 'none' }
   | { kind: 'failed' }
@@ -128,7 +133,7 @@ export function withEndMarkers(
  */
 type LoadResult =
   | {
-      kind: 'found'; archive: LocalKyoshinArchive; events: ImportedEventSummary[]; prepared?: PreparedFrames
+      kind: 'found'; archive: LocalKyoshinArchive; events: ImportedEventDetail[]; prepared?: PreparedFrames
       /** フレームの観測点集合の名前（`KyoshinFrame.sitesKey`）。読み込んだ波形から組んだものは中身の版ごとに変わる（{@link importedSitesKey}） */
       sitesKey: string
     }
@@ -197,20 +202,20 @@ function importedSitesKey(id: string, version: number): string {
 
 /** IndexedDBにインポート済みのイベントを統合したアーカイブを試す。未インポートならnull。 */
 async function loadFromImportDb(id: string, sitesKey: string): Promise<LoadResult | null> {
-  let archive: LocalKyoshinArchive | null
+  let merged: Awaited<ReturnType<typeof getMergedKyoshinArchive>>
   try {
-    archive = await getMergedKyoshinArchive(id, STEP_SEC_DEFAULT)
+    merged = await getMergedKyoshinArchive(id, STEP_SEC_DEFAULT)
   } catch (err) {
     log.warn(`[kyoshinLocalArchive] ${id} のインポート済みデータ取得に失敗しました（IndexedDB）`, err)
     return { kind: 'failed', retryable: true }
   }
-  if (archive === null) return null
-  if (!isLocalKyoshinArchive(archive)) {
+  if (merged === null) return null
+  if (!isLocalKyoshinArchive(merged.archive)) {
     // mergeEventsの出力なので通常はここに来ないが、念のため静的ファイルと同じ構造検証を通す。
     log.warn(`[kyoshinLocalArchive] ${id} のインポート済みデータの統合結果が不正です`)
     return { kind: 'failed', retryable: false }
   }
-  return { kind: 'found', archive, events: [], sitesKey }
+  return { kind: 'found', archive: merged.archive, events: merged.events, sitesKey }
 }
 
 /** 読み込んだ波形をすべて合わせる（{@link ALL_IMPORTED_KYOSHIN_ID}）。1 件も無ければ「未生成」。静的ファイルは探さない。 */
@@ -416,6 +421,7 @@ export function createLocalKyoshinArchiveSource(
               kind: 'found', stationCount: result.archive.sites.length, frameCount: recordedCount, ranges, events: result.events,
               seafloor: result.archive.seafloor ?? null,
               quietFill,
+              stationCodes: result.archive.stationCodes,
             })
         // 助走は「再生開始時刻より前のフレーム」から切り出す。こちらは収録ぶんが手元に
         // そろっているので取得は要らず、どこまで遡るかだけを決めればよい。
