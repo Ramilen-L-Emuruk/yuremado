@@ -217,7 +217,7 @@ describe('IndexedDBとの優先順位', () => {
   })
 
   it('正: IndexedDBにインポート済みデータがあれば、静的ファイルへは問い合わせず優先して使う', async () => {
-    vi.mocked(getMergedKyoshinArchive).mockResolvedValue(validArchive)
+    vi.mocked(getMergedKyoshinArchive).mockResolvedValue({ archive: validArchive, events: [] })
     const source = createLocalKyoshinArchiveSource('2018-iburi', () => {})
     const enqueue = vi.fn()
     const setStalled = vi.fn()

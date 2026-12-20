@@ -1988,6 +1988,8 @@ export const zhHant: Messages = {
         description: '打開後，重播中的即時震度只來自已載入的波形。沒有波形的時刻保持空白，不切換到其他來源。電文照常接收。',
       },
       saveFailed: '儲存失敗（此裝置可能無法使用儲存功能）',
+      waveSaveFailed: '已儲存震度，但無法儲存波形（裝置的可用空間可能不足）',
+      noWaveform: '無波形（請重新匯入）',
       deleteFailed: '刪除失敗（此裝置可能無法使用儲存功能）',
     },
     diag: {
@@ -2161,6 +2163,7 @@ export const zhHant: Messages = {
   },
   waveChart: {
     stale: '波形 中斷',
+    importedNoRecord: '無記錄',
     publicRefused: '公開觀測點 連線數已達上限',
     composite: '合成',
     sensorLane: '單獨',

@@ -301,3 +301,17 @@ describe('配る表と端末で数えた分を混ぜる', () => {
     expect(blendQuietTables(prior(100_000, 1_000, 2), l, 100_000).fire[k1]).toEqual([0, 0, 0, 0, 0])
   })
 })
+
+describe('表のキー', () => {
+  it('正: 読み込んだ K-NET の座標（小数 4 桁）は 0.1 度に丸め、同じ観測点の強震モニタの座標と同じキーになる', () => {
+    expect(quietSiteKey([38.4321, 140.0987])).toBe(quietSiteKey([38.4, 140.1]))
+    expect(quietSiteKey([35.2876, 136.7654])).toBe('35.3,136.8')
+  })
+  it('対照: 強震モニタの座標（0.1 度刻み）は丸めても変わらない', () => {
+    expect(quietSiteKey([38.4, 140])).toBe('38.4,140')
+    expect(quietSiteKey([35.3, 136.8])).toBe('35.3,136.8')
+  })
+  it('安全弁: 0.1 度の境をまたぐ座標は別のキーになる（遠い点の表を引かない）', () => {
+    expect(quietSiteKey([38.44, 140.0])).not.toBe(quietSiteKey([38.46, 140.0]))
+  })
+})

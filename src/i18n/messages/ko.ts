@@ -1998,6 +1998,8 @@ export const ko: Messages = {
         description: '켜면 재생 중의 실시간 진도는 불러온 파형에서만 나옵니다. 파형이 없는 시각은 빈 채로 두고, 다른 출처로 바꾸지 않습니다. 전문은 지금처럼 받습니다.',
       },
       saveFailed: '저장하지 못했습니다(이 기기에서는 저장 기능을 쓸 수 없을 수 있습니다)',
+      waveSaveFailed: '진도는 저장했지만 파형을 저장하지 못했습니다(기기의 여유 공간이 부족할 수 있습니다)',
+      noWaveform: '파형 없음(다시 불러오세요)',
       deleteFailed: '삭제하지 못했습니다(이 기기에서는 저장 기능을 쓸 수 없을 수 있습니다)',
     },
     diag: {
@@ -2171,6 +2173,7 @@ export const ko: Messages = {
   },
   waveChart: {
     stale: '파형 끊김',
+    importedNoRecord: '기록 없음',
     publicRefused: '공개 관측점 연결 수 상한',
     composite: '합성',
     sensorLane: '단독',

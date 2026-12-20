@@ -456,6 +456,7 @@ function DiagnosticLogRow() {
 function kyoshinImportErrorText(e: KyoshinImportFileError, words: Messages['settings']['knet'], errorWords: Messages['errorText']): string {
   switch (e.kind) {
     case 'saveFailed': return words.saveFailed
+    case 'waveSaveFailed': return words.waveSaveFailed
     case 'other': return e.error instanceof Error ? screenErrorMessage(e.error, errorWords) : e.message
   }
 }
@@ -524,7 +525,11 @@ function KyoshinImportRow({ historicalArchives, archivesLoading }: { historicalA
         <div className="flex flex-col gap-1.5 items-end">
           {summaries.map((s) => (
             <div key={s.archiveId} className="flex items-center gap-2">
-              <span className="text-xs text-secondary whitespace-nowrap">{w.knet.archiveCount(s.label, s.eventCount)}</span>
+              <span className="text-xs text-secondary text-right">
+                {w.knet.archiveCount(s.label, s.eventCount)}
+                {/* 波形を保存する前の版で読み込んだ地震があれば知らせる（2026-12-20 ユーザー選択「添える (Recommended)」） */}
+                {s.missingWaveforms && <span className="block">{w.knet.noWaveform}</span>}
+              </span>
               <button
                 onClick={() => { void deleteArchive(s.archiveId) }}
                 disabled={busy}
@@ -540,7 +545,10 @@ function KyoshinImportRow({ historicalArchives, archivesLoading }: { historicalA
         <div className="flex flex-col gap-1.5 items-end">
           {unbound.map((e) => (
             <div key={e.importId} className="flex items-center gap-2">
-              <span className="text-xs text-secondary text-right">{unboundImportText(e, w.knet)}</span>
+              <span className="text-xs text-secondary text-right">
+                {unboundImportText(e, w.knet)}
+                {!((e.waveformCount ?? 0) > 0) && <span className="block">{w.knet.noWaveform}</span>}
+              </span>
               <button
                 onClick={() => { void deleteUnbound(e.importId) }}
                 disabled={busy}

@@ -1991,6 +1991,8 @@ export const ptBR: Messages = {
         description: 'Ligado, a intensidade em tempo real durante a reprodução vem só das formas de onda carregadas. Horários sem formas de onda ficam em branco, e nenhuma outra fonte é usada. Os telegramas continuam sendo recebidos.',
       },
       saveFailed: 'Falha ao salvar (o salvamento pode não estar disponível neste dispositivo)',
+      waveSaveFailed: 'As intensidades foram salvas, mas não foi possível salvar as formas de onda (o dispositivo pode estar sem espaço)',
+      noWaveform: 'Sem formas de onda (importe de novo)',
       deleteFailed: 'Falha ao excluir (o salvamento pode não estar disponível neste dispositivo)',
     },
     diag: {
@@ -2166,6 +2168,7 @@ export const ptBR: Messages = {
   },
   waveChart: {
     stale: 'Forma de onda interrompida',
+    importedNoRecord: 'Sem registro',
     publicRefused: 'Estações públicas: limite de conexões',
     composite: 'Composto',
     sensorLane: 'Sensor único',

@@ -94,8 +94,13 @@ export function createEnsembleShadow(initialTables: QuietTables, opts: EnsembleS
   let tracker: ReturnType<typeof createEnsembleTracker> | null = null
   /** 最後に処理したフレームの時刻（間隔の判定に使う） */
   let lastProcessedMs = -Infinity
-  /** 最後に積んだフレームの時刻（同じ時刻・巻き戻りを積まないため） */
-  let lastQueuedMs = -Infinity
+  /**
+   * 観測点集合ごとの、最後に積んだフレームの時刻（同じ時刻・巻き戻りを積まないため）。
+   * **集合ごとに分ける。** 1 本で持つと、別の集合（切り替え前のライブなど）の未来の時刻のフレームが 1 枚紛れ込んだだけで、
+   * その後の正しい集合の過去のフレームが全部「巻き戻り」として捨てられ、検知が結果を返さなくなる（紛れ込んだ 1 枚は
+   * 処理のときに集合違いとして捨てられるのに、時刻だけが残る）
+   */
+  const lastQueuedMsByKey = new Map<string, number>()
   const queue: ShadowFrame[] = []
   let cancel: (() => void) | null = null
   let disposed = false
@@ -150,6 +155,8 @@ export function createEnsembleShadow(initialTables: QuietTables, opts: EnsembleS
       // 「観測点集合が合わない」の捨てとして数えられ、本当にずれているときの記録と混ざる。Worker では
       // その捨ての知らせが新しい世代の名で返り、代理の待ち件数を減らして見張りを効かなくする
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].sitesKey !== key) queue.splice(i, 1)
+      // 外した集合の時刻は持ち越さない（集合の数だけ増え続けないように。いまの集合の時刻は残す）
+      for (const k of [...lastQueuedMsByKey.keys()]) if (k !== key) lastQueuedMsByKey.delete(k)
       rebuild()
     },
     setTables(next) {
@@ -160,14 +167,14 @@ export function createEnsembleShadow(initialTables: QuietTables, opts: EnsembleS
     },
     reset() {
       queue.length = 0
-      lastQueuedMs = -Infinity
+      lastQueuedMsByKey.clear()
       rebuild()
     },
     enqueue(frames) {
       if (disposed) return
       for (const f of frames) {
-        if (f.ms <= lastQueuedMs) { opts.onDrop('not-newer', f); continue }
-        lastQueuedMs = f.ms
+        if (f.ms <= (lastQueuedMsByKey.get(f.sitesKey) ?? -Infinity)) { opts.onDrop('not-newer', f); continue }
+        lastQueuedMsByKey.set(f.sitesKey, f.ms)
         queue.push(f)
       }
       if (queue.length > 0 && cancel === null) cancel = opts.schedule(pump)

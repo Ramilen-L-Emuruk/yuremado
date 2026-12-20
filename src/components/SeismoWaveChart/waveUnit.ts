@@ -61,6 +61,21 @@ export const PUBLIC_QUIET_FALLBACK_UMS: Readonly<Record<LiveScaleUse, number>> =
   detail: 1.5,
 }
 
+/**
+ * 読み込んだ波形（K-NET・KiK-net・海底観測網の加速度計）。単位は自作地震計と同じ gal で、物差しも同じものを使う。
+ * **縦は公開観測点と同じく全段で揃えて圧縮する**（観測点が並ぶので、どこがどれだけ揺れたかを見比べる）。
+ * 静かさは控えない（再生の中の値で、いまの観測点の静かさではない）。
+ */
+export const IMPORTED_WAVE_UNIT: WaveUnit = {
+  label: 'gal',
+  quietMinLevel: QUIET_LEVEL_MIN_GAL,
+  onsetNoiseFloor: NOISE_FLOOR_GAL,
+  minScale: quietScaledGal,
+  sharesVerticalScale: true,
+  rememberedQuietLevel: () => null,
+  rememberQuietLevel: () => {},
+}
+
 export const PUBLIC_WAVE_UNIT: WaveUnit = {
   label: 'μm/s',
   quietMinLevel: PUBLIC_QUIET_LEVEL_MIN_UMS,

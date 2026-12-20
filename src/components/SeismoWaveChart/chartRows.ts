@@ -8,10 +8,14 @@
  *
  * @param stations 段にする自作地震計の観測点（出さないなら空）
  * @param publicWaves 公開観測点の波形（出さないなら `null`）
+ * @param importedWaves 読み込んだ波形（出さないなら `null`）
  */
 export function hasWaveChartRows(
   stations: readonly unknown[],
   publicWaves: { readonly stations: readonly unknown[] } | null,
+  importedWaves: { readonly stations: readonly unknown[] } | null,
 ): boolean {
-  return stations.length > 0 || (publicWaves !== null && publicWaves.stations.length > 0)
+  return stations.length > 0
+    || (publicWaves !== null && publicWaves.stations.length > 0)
+    || (importedWaves !== null && importedWaves.stations.length > 0)
 }

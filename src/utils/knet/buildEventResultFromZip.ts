@@ -5,6 +5,7 @@
 import { groupIntoStations } from './knetAscii'
 import { parseAllStationFiles } from './parseAllStationFiles'
 import { computeRealtimeIntensityTimeSeries } from './realtimeIntensity'
+import { toStationWaveform, type StationWaveform } from './stationWaveform'
 import type { EventResult, StationSeries } from './kyoshinEventMerge'
 import { log } from '../logger'
 // 失敗は日本語の文に辞書の鍵と引数を添えて投げる（生成スクリプトも読むので辞書は読まない。→ `utils/keyedError.ts`）。
@@ -35,6 +36,8 @@ export interface ZipEventBuild {
    * `reasonText` は画面で言語の辞書から組み直すための鍵と引数
    */
   excluded: { station: string; reason: string; reasonText: ErrorText }[]
+  /** 取り込んだ観測点（`event.stationSeries` と同じ顔ぶれ）の生の波形。地図の下端の波形に出すために保存する */
+  waveforms: StationWaveform[]
 }
 
 /** 地中（KiK-net の `.NS1` 等）のファイルか。取り込みに使わないので、読めなくても数えない。 */
@@ -153,6 +156,7 @@ export function buildEventResultFromZip(zip: Uint8Array, stepSec: number): ZipEv
   }
 
   const stationSeries: StationSeries[] = []
+  const waveforms: StationWaveform[] = []
   const uncomputable: { station: string; reason: string; detail: ErrorText }[] = []
   for (const station of stations) {
     const startEpochSec = Math.round(station.recordStartTime.getTime() / 1000)
@@ -180,6 +184,9 @@ export function buildEventResultFromZip(zip: Uint8Array, stepSec: number): ZipEv
       intensity: p.intensity,
     }))
     stationSeries.push({ stationCode: station.stationCode, latitude: station.latitude, longitude: station.longitude, points })
+    waveforms.push(toStationWaveform(station.stationCode, station.recordStartTime.getTime(), station.samplingHz, [
+      station.components.NS, station.components.EW, station.components.UD,
+    ]))
   }
 
   const excluded: ZipEventBuild['excluded'] = [
@@ -227,5 +234,5 @@ export function buildEventResultFromZip(zip: Uint8Array, stepSec: number): ZipEv
     )
   }
 
-  return { event: { originTimeJst, stationSeries, peakIntensity }, excludedStations: excluded.length, excluded }
+  return { event: { originTimeJst, stationSeries, peakIntensity }, excludedStations: excluded.length, excluded, waveforms }
 }

@@ -14,7 +14,7 @@ vi.mock('../utils/kyoshinImportDb', () => ({
   onImportsChanged: vi.fn((cb: () => void) => { importsChanged.listeners.push(cb); return () => {} }),
 }))
 
-import { getMergedAllImportedArchive, getMergedKyoshinArchive, type ImportedEventSummary } from '../utils/kyoshinImportDb'
+import { getMergedAllImportedArchive, getMergedKyoshinArchive, type ImportedEventDetail } from '../utils/kyoshinImportDb'
 import {
   ALL_IMPORTED_KYOSHIN_ID, clearLocalKyoshinArchiveCache, correctStaticRecordStart, createLocalKyoshinArchiveSource, firstFrameToEnqueue, frameRanges, withEndMarkers,
   type LocalKyoshinLoadReport,
@@ -23,7 +23,7 @@ import type { KyoshinFrame } from './kyoshinSource'
 
 const t = (iso: string): number => new Date(iso).getTime()
 
-const summary: ImportedEventSummary = {
+const summary: ImportedEventDetail = {
   importId: 'imported-waveforms:20261218215500',
   archiveId: 'imported-waveforms',
   originTimeJst: '20261218215500',
@@ -31,6 +31,7 @@ const summary: ImportedEventSummary = {
   excludedStations: 1,
   startMs: t('2026-12-18T12:55:59.000Z'),
   endMs: t('2026-12-18T12:56:01.000Z'),
+  peakIntensities: {},
 }
 
 function sink() {
@@ -148,6 +149,9 @@ describe('読み込んだ波形をすべて合わせた供給', () => {
       ranges: [{ startMs: t('2026-12-18T12:55:59.000Z'), endMs: t('2026-12-18T12:56:01.000Z') }],
       events: [summary],
       seafloor: null,
+      // 点ごとの記録の頭のいちばん低い段（揺れ検知に渡すときだけ記録の外を埋める値）
+      quietFill: [6, 5],
+      stationCodes: ['HKD003', 'HKD100'],
     }])
     expect(s.setStalled).toHaveBeenCalledWith(false)
   })
@@ -245,7 +249,7 @@ describe('読み込んだ波形をすべて合わせた供給', () => {
         stationCodes: ['S0'],
         frames: [{ time: '2026-12-18T12:56:00.000Z', indices: [5] }],
       }
-      vi.mocked(getMergedKyoshinArchive).mockResolvedValue(event)
+      vi.mocked(getMergedKyoshinArchive).mockResolvedValue({ archive: event, events: [] })
       const run = async () => {
         const s = sink()
         createLocalKyoshinArchiveSource('2018-iburi', () => {}).start(s)

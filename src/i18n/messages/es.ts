@@ -1991,6 +1991,8 @@ export const es: Messages = {
         description: 'Si está activado, la intensidad en tiempo real durante la reproducción sale solo de las formas de onda cargadas. Los momentos sin formas de onda quedan en blanco y no se cambia a otra fuente. Los telegramas se reciben como siempre.',
       },
       saveFailed: 'No se pudo guardar (puede que este dispositivo no permita guardar datos)',
+      waveSaveFailed: 'Se guardaron las intensidades, pero no se pudieron guardar las formas de onda (puede que falte espacio en el dispositivo)',
+      noWaveform: 'Sin formas de onda (vuelva a importar el archivo)',
       deleteFailed: 'No se pudo borrar (puede que este dispositivo no permita guardar datos)',
     },
     diag: {
@@ -2166,6 +2168,7 @@ export const es: Messages = {
   },
   waveChart: {
     stale: 'Forma de onda interrumpida',
+    importedNoRecord: 'Sin registro',
     publicRefused: 'Estaciones públicas: límite de conexiones',
     composite: 'Compuesto',
     sensorLane: 'Sensor único',

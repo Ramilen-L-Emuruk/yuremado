@@ -97,11 +97,14 @@ describe('kyoshinImportDb', () => {
     await saveImportedEvent(archiveId, makeEvent('20180906030800', [{ code: 'AAA', lat: 1, lon: 1, intensity: 5.0 }]), 0, 'test.zip')
     await saveImportedEvent(archiveId, makeEvent('20181005090000', [{ code: 'BBB', lat: 2, lon: 2, intensity: 4.0 }]), 0, 'test.zip')
 
-    const archive = await getMergedKyoshinArchive(archiveId, 1)
-    expect(archive).not.toBeNull()
-    expect(archive!.id).toBe(archiveId)
-    expect(archive!.stationCodes.sort()).toEqual(['AAA', 'BBB'])
-    expect(archive!.frames.length).toBeGreaterThan(0)
+    const merged = await getMergedKyoshinArchive(archiveId, 1)
+    expect(merged).not.toBeNull()
+    const archive = merged!.archive
+    expect(archive.id).toBe(archiveId)
+    expect(archive.stationCodes.sort()).toEqual(['AAA', 'BBB'])
+    expect(archive.frames.length).toBeGreaterThan(0)
+    // 地震ごとに、観測点のいちばん大きいリアルタイム震度を丸めずに返す（下部の波形の選び方に使う）
+    expect(merged!.events.map((e) => e.peakIntensities)).toEqual([{ AAA: 5.0 }, { BBB: 4.0 }])
   })
 
   test('安全弁（CRITICAL回帰）: 読み取りが失敗した場合はnullではなくrejectし、hasImportStorageErrorがtrueになる', async () => {

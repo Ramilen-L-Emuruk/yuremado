@@ -37,6 +37,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { SeismoStationState, SeismoStations } from '../../hooks/useSeismoStation'
 import { PUBLIC_WAVE_STALE_MS, type PublicWaves } from '../../hooks/usePublicWaves'
+import type { ImportedWaves } from '../../hooks/useImportedWaves'
 import type { SeismoWaveCollapsedView } from '../../hooks/useSettings'
 import type { EEWAlert } from '../../types/earthquake'
 import type { LatLng } from '../../utils/stationCoords'
@@ -62,9 +63,9 @@ import {
   type LiveTimeline,
 } from './liveLanes'
 import { WaveAxisToggles } from './WaveAxisToggles'
-import { PUBLIC_WAVE_UNIT, SEISMO_WAVE_UNIT, type WaveUnit } from './waveUnit'
+import { IMPORTED_WAVE_UNIT, PUBLIC_WAVE_UNIT, SEISMO_WAVE_UNIT, type WaveUnit } from './waveUnit'
 import { SharedLaneScales } from './sharedScale'
-import { useLocale, useMessages } from '../../i18n/I18nProvider'
+import { useLocale, useMessages, usePlaceNames } from '../../i18n/I18nProvider'
 import { publicStationNameFor } from '../../i18n/publicStationNames'
 
 // 段の名前・見出しの印・ホバーの語は辞書の `waveChart`。
@@ -141,6 +142,11 @@ interface Props {
   readWave: SeismoStations['readLiveWave']
   /** 公開観測点の波形。**出さないなら `null`**（`usePublicWaves` の `visible`）。自作地震計の段の下に番号順に積む。 */
   publicWaves: Pick<PublicWaves, 'stations' | 'status' | 'readWave'> | null
+  /**
+   * 読み込んだ波形（K-NET・KiK-net・海底観測網。`useImportedWaves` の `visible`）。**出さないなら `null`。** 出している間は
+   * 公開観測点の段の代わりになる（呼び出し側が `publicWaves` を `null` にする）。自作地震計の段の下に番号順に積む。
+   */
+  importedWaves: Pick<ImportedWaves, 'stations' | 'readWave'> | null
   /** 畳んでいるときに出すもの（設定）。 */
   collapsedView: SeismoWaveCollapsedView
   /** 展開しているか（設定に残す）。 */
@@ -182,8 +188,13 @@ interface LiveWaveSource {
   readonly title: string
   readonly lat: number | null
   readonly lon: number | null
-  /** 届かなくなっているか（線を薄くし、見出しに「波形 途絶」を出す）。 */
+  /** 届かなくなっているか（線を薄くし、見出しに {@link staleText} を出す）。 */
   readonly stale: boolean
+  /**
+   * 届いていないときに見出しへ出す文言。自作地震計・公開観測点は「波形 途絶」、読み込んだ波形は記録の前後なので「記録なし」
+   * （2026-12-20 ユーザー選択「「記録なし」 (Recommended)」）。
+   */
+  readonly staleText: string
   /** 見出しに添える数え上げ（自作地震計の欠測など）。無ければ `null`。 */
   readonly tallyText: string | null
   /** 見出しに添える印（公開観測点の接続数の上限・自作地震計の合成が止まった）。無ければ `null`。 */
@@ -215,14 +226,18 @@ interface LiveWaveSource {
 /** 段を積む枠の高さの上限（画面の 3 分の 1。`docs/public-waveform-design.md` §0）。超えた分は枠の中で上下にずらして見る。 */
 const STACK_MAX_HEIGHT_CLASS = 'max-h-[33vh]'
 
-export function SeismoWaveChart({ stations, readWave, publicWaves, collapsedView, expanded, onToggleExpanded, arrivalEews, spanSec, onFocusStation, onLeadRowHeightChange, paused }: Props) {
+export function SeismoWaveChart({ stations, readWave, publicWaves, importedWaves, collapsedView, expanded, onToggleExpanded, arrivalEews, spanSec, onFocusStation, onLeadRowHeightChange, paused }: Props) {
   // **公開観測点の段は縦の範囲を全段で揃え、縦を対数に近い曲線で圧縮する**（2026-10-19 ユーザー選択「線形で始めて測る
   // (Recommended)」、続けて「縦を圧縮する (Recommended)」）。段ごとに伸ばすと、揺れた 1 点だけ線が縮み、どこが揺れているか・
   // どれだけ揺れたかを見比べられない。揃えて線形のままだと、遠い観測点が平らになる（`verticalMap.ts`）。
   const publicScalesRef = useRef<SharedLaneScales | null>(null)
   if (publicScalesRef.current === null) publicScalesRef.current = new SharedLaneScales()
+  // 読み込んだ波形の段も全段で揃える。単位（gal）が公開観測点（μm/s）と違うので、帳面は別に持つ
+  const importedScalesRef = useRef<SharedLaneScales | null>(null)
+  if (importedScalesRef.current === null) importedScalesRef.current = new SharedLaneScales()
   const ww = useMessages().waveChart
   const locale = useLocale()
+  const place = usePlaceNames()
   const sources: LiveWaveSource[] = []
   for (const station of stations) {
     sources.push({
@@ -231,6 +246,7 @@ export function SeismoWaveChart({ stations, readWave, publicWaves, collapsedView
       lat: station.lat,
       lon: station.lon,
       stale: station.waveStale,
+      staleText: ww.stale,
       tallyText: formatWaveTally(station.waveTally, ww),
       notice: station.waveSource === 'sensor' ? ww.compositeStopped : null,
       compositeLabel: station.waveSource === 'sensor' ? ww.sensorLane : ww.composite,
@@ -252,6 +268,7 @@ export function SeismoWaveChart({ stations, readWave, publicWaves, collapsedView
         lat: ps.lat,
         lon: ps.lon,
         stale: ps.stale,
+        staleText: ww.stale,
         tallyText: null,
         // **印は公開観測点の先頭の段にだけ出す**（接続は 1 本なので、段ごとに並べても同じことしか言わない）。
         notice: refused && i === 0 ? ww.publicRefused : null,
@@ -266,6 +283,30 @@ export function SeismoWaveChart({ stations, readWave, publicWaves, collapsedView
         sharedScales: publicScalesRef.current,
       })
     })
+  }
+  if (importedWaves !== null) {
+    for (const st of importedWaves.stations) {
+      sources.push({
+        id: `imported:${st.code}`,
+        // 番号・観測点コード・地域名（2026-12-20 ユーザー選択「番号・コード・地域名 (Recommended)」）。地域名は画面の言語に訳す
+        title: publicStationHeading(st.number, st.regionJa === null ? st.code : `${st.code} ${place('area', st.regionJa)}`),
+        lat: st.lat,
+        lon: st.lon,
+        stale: st.stale,
+        staleText: ww.importedNoRecord,
+        tallyText: null,
+        notice: null,
+        compositeLabel: ww.composite,
+        rememberQuiet: false,
+        quietKey: st.code,
+        unit: IMPORTED_WAVE_UNIT,
+        // 記録をまるごと端末に持っているので、再生の時刻まで遅れずに写る（遅れたら自作地震計と同じく記録する）
+        sampleBehindWarnMs: SEISMO_SAMPLE_BEHIND_WARN_MS,
+        read: (fromMs) => importedWaves.readWave(st.code, fromMs),
+        focus: () => onFocusStation([[st.lat, st.lon]]),
+        sharedScales: importedScalesRef.current,
+      })
+    }
   }
   const leadId = sources.length > 0 ? sources[0].id : null
   const stackRef = useRef<HTMLDivElement>(null)
@@ -300,7 +341,7 @@ export function SeismoWaveChart({ stations, readWave, publicWaves, collapsedView
     }
   }, [leadId])
   // 段が 0 なら何も描かない。判定は呼び出し側（App の帯の下端の余白）と共有する（→ chartRows.ts）
-  if (!hasWaveChartRows(stations, publicWaves)) return null
+  if (!hasWaveChartRows(stations, publicWaves, importedWaves)) return null
   return (
     <div ref={stackRef} className={`w-full ${STACK_MAX_HEIGHT_CLASS} overflow-y-auto overscroll-contain`}>
       {sources.map((source, i) => (
@@ -330,7 +371,7 @@ function StationWave({
   arrivalEews,
   spanSec,
   paused,
-}: Omit<Props, 'stations' | 'readWave' | 'publicWaves' | 'onFocusStation' | 'onLeadRowHeightChange'> & { source: LiveWaveSource; showControls: boolean }) {
+}: Omit<Props, 'stations' | 'readWave' | 'publicWaves' | 'importedWaves' | 'onFocusStation' | 'onLeadRowHeightChange'> & { source: LiveWaveSource; showControls: boolean }) {
   const axes = useWaveAxes()
   const ww = useMessages().waveChart
   const lanes = useMemo<readonly Lane[]>(() => {
@@ -607,7 +648,7 @@ function StationWave({
     return () => cancelAnimationFrame(raf)
   }, [])
 
-  const { tallyText, notice, stale, focus } = source
+  const { tallyText, notice, stale, staleText, focus } = source
   const lastLane = lanes[lanes.length - 1]
   const headScale = lanes.length === 1 ? (scaleTexts[laneKey(lanes[0])] ?? null) : null
   // 縦を揃えて圧縮する段（`drawLanes` の `sharing` が `null` でない段）だけ、範囲の字にホバーの一言を添える。
@@ -629,7 +670,7 @@ function StationWave({
         {/* 右へ寄せる群。**途絶はいちばん右へ寄せず、数え上げと同じ列に並べる。** 起きていることの
             種類が違うだけで、どちらも「この絵をそのまま信じてよいか」の手掛かり。 */}
         <div className="ml-auto flex items-center gap-2 min-w-0">
-          {stale && <span className="text-secondary">{ww.stale}</span>}
+          {stale && <span className="text-secondary">{staleText}</span>}
           {notice !== null && <span className="text-secondary truncate">{notice}</span>}
           {tallyText !== null && <span className="text-secondary truncate">{tallyText}</span>}
           {/* 畳んでいるときだけ縦の範囲をここへ出す（展開したら段ごとに出す）。 */}
