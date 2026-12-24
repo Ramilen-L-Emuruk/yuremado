@@ -1312,3 +1312,27 @@ EEW の有無で範囲の測り方が変わるのは、EEW が無いと震源も
   走査の半径（最大 400 km）の内で後から上がった点は、揺れと関係なくても顔ぶれに入りうる（設計書§46）
 - **値は評価で決めたもの**: 定数（§5）・表の数え方は、組み合わせの検知器を評価したときの値で、変えると評価で測った検知率と
   誤報の率が成り立たなくなる。変えたら評価を測り直す（設計書§43）
+
+## 10. 束からの震源の推定（開発者タブのベータ）
+
+検知器の出力（§6）を変えずに、束に加わった点から震源を推定する別の係を、別の Web Worker で動かす。経緯と評価は設計書§86、
+線引きの整理は [`forecast-computation-audit.md`](../forecast-computation-audit.md) の 16。
+
+- **入口**: `useKyoshinDetectorV2` の結果の秒ごと（助走・取り直しの秒も渡す）を、`kyoshinHypocenterClient.ts` が Worker
+  （`workers/kyoshinHypocenter.worker.ts`・中身は `kyoshinHypocenterWorkerHost.ts`）へ送る。設定 `kyoshinHypocenterBeta` が偽の間は Worker を立てない
+- **係**（`kyoshinHypocenterTracker.ts`）: 束ができた秒の前 40〜10 秒の 90 パーセンタイルを平常の値とし、そこから 1 段上がった瞬間を
+  揺れ始めにする（前の秒がちょうど 1 秒前なら、その間で補う）。束に加わった秒の 10 秒前までに揺れ始めが無ければ、加わった秒を使う。
+  揺れ始めの数が変わったか 3 秒たったときに解き直し、束ができて 40 秒で止める。溜まったフレームは最後の 1 秒だけで解く
+- **解き方と門**（`kyoshinHypocenter.ts`）: JMA2001 の P 波の走時で格子を探す。門は 20 点以上・外れ値の 25% を除いたずれ 0.3 秒以内・
+  揺れているはずの近くの点の沈黙 0・3 回続けて 8 km 以内・S 波の届く時刻のぶれ 3 秒以内。発生時刻から 1 秒差し引く
+- **出すもの**: 束ごとに初めて門を通った解で固定し、S 波の円が「束に加わった点のうち震央からいちばん遠い点」に 30 km
+  （`SPREAD_MARGIN_KM`）を足した距離を越えたら出さなくなる（2026-12-25 ユーザー選択「検知の広がりで決める (Recommended)」）。時間軸が変わったら
+  （データ時刻が空になったら）捨てる。速報が出ている間と、速報と同じ時に生きていた束の推定は、画面に出さない（`App.tsx`）
+- **出口**（2026-12-25 ユーザー回答「「推定震源、〇〇」でどう？」「深さを添える (Recommended)」「端末の中の通知だけにする」「震央地名にする (Recommended)」）:
+  地図の薄い円と中抜きの輪（地図の仕様書 §7）、揺れ検知のカードの 1 行「推定震源、{震央地名}・深さ約{D}km」、読み上げ「推定震源、{震央地名}、深さ約{D}キロメートル。」
+  （設定「揺れ検知の読み上げ」と読み上げが入っているとき）、ブラウザ通知（題「推定震源（ベータ）」・設定「揺れ検知通知」に従う）。プッシュ通知は送らない
+  （中継はリアルタイム震度を受け取らない）。読み上げと通知は推定 1 件につき 1 回（`useKyoshinHypocenterAlerts.ts`）。
+  深さは 10 km に丸め、下限 10 km。震央地名は `public/data/epicenter-regions.json`（`scripts/build-epicenter-regions.ts`・`epicenterRegionLookup.ts`）で
+  座標から引く「いまの区域でいえばどこか」で、引けなければ地名の句を落とす（`kyoshinHypocenterAnnounce.ts` の `estimatePlaceName`）
+- **深さの手がかり**: `public/data/kyoshin-depth-prior.json`（`scripts/build-kyoshin-depth-prior.ts`）。届くまで Worker は解かない
+- **確かめ方**: `scripts/bench-kyoshin-hypocenter.ts`（[`docs/dev/helper-commands.md`](../dev/helper-commands.md)）。推定・門・深さの手がかりを変えたら流す

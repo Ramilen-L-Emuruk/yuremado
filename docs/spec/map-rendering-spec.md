@@ -60,9 +60,10 @@ const mapMode = mapTab === 'tsunami' ? 'tsunami'
 - `analysis-mmi-line`（推定の揺れの等値線）は、区域の塗りより前面・県境より前面・プレート境界線（`plate-boundaries`）と活断層線（`active-faults`）より背面に置く。線なので県境に埋もれさせない。震度の点とラベルより背面
 
 **カスタムレイヤーの注意**: MapLibre の `type: 'custom'` レイヤーは `getStyle().layers` に現れない。
-順序確認は `map.style._order` を見る。現状は 8 つ——`kyoshin-subthreshold`・`pswave`・
+順序確認は `map.style._order` を見る。現状は 9 つ——`kyoshin-subthreshold`・`pswave`・`pswave-estimate`・
 `quake-estimated-intensity`・`day-night` と、`gl/depthPointLayer.ts` を共有する
 `hypocenter-depth`・`hypocenter-catalog`・`eew-epicenters`・`tsunami-source-epicenters`。
+`pswave-estimate`（揺れ検知から推定した震源の円）は推定があるときだけ載り、`pswave` の背面に置く。
 
 ## 4. ベースマップ
 
@@ -1323,6 +1324,7 @@ mode は 4 つ（`quake` / `tsunami` / `kyoshin` / `catalog`。§2）。**全モ
 - `EewLpgmRegionFillGL`（EEW 予想長周期塗り・kyoshin 限定）
 - `TsunamiLinesGL`（津波海岸線・発報中は全モード）
 - `PsWaveGL`（P/S 波予報円・カスタムレイヤー・100ms 更新）
+- `PsWaveGL` の `variant="estimate"` と `KyoshinHypocenterGL`（揺れ検知から推定した震源の円と中抜きの輪。開発者タブのベータを入れ、推定があり、緊急地震速報が出ていないときだけ全モードで載る。円は React の state にせず、レイヤーが描くたびに時刻から作り、100ms ごとに描き直しを頼む。濃さは設定 `kyoshinHypocenterOpacity` で、S 波の縁も破線。線引きの整理は [`forecast-computation-audit.md`](../forecast-computation-audit.md) の 16）
 - `EewEpicentersGL`（EEW 震源×印）
 - `PublicStationMarkersGL`（公開観測点の三角の印。下部に公開観測点の波形を出している間は全モード共通、出していなければ地震モードで開いた地震カードの観測点。§15「公開観測点の印」）
 - `ActiveFaultsGL` / `PlateBoundariesGL`（任意）
@@ -4117,3 +4119,4 @@ canvas source へ視野ぶんだけ焼いていた頃は、2 つの限界があ�
 - 2026-11-15: §3・§7・§20 に海外の機関と気象庁の解析の重ね（`AnalysisOverlayGL`・層 `analysis-slip-fill`・`analysis-slip-line`・`analysis-mmi-line`・凡例 `analysisMmi`・`analysisSlip`）を足した（計画書 項目 98）
 - 2026-11-16: §6 に「地図の大きさが変わったら、最後の自動フィットをやり直す」を足した。寄り上限を関数でも渡せるようにした（`ZoomCap`）
 - 2026-11-18: §20 の MMI の凡例の見出しに、「MMI」の語へ USGS の説明の吹き出しを付けた。1 つ目のブロックになる MMI の見出しは、行全体でなく右端の ▾ だけを開閉にした。吹き出しは `data-tip-bounds` を持つ枠（地図の領域）の右端・下端に収める（地図の領域は重なりの文脈を作るので、収めないと右のパネルの下に隠れた）
+- 2026-12-25: §3・§7 に揺れ検知から推定した震源の円（`pswave-estimate`）と輪（`kyoshin-hypocenter`）を足した（開発者タブのベータ）
