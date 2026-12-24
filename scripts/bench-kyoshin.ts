@@ -25,7 +25,14 @@
  *
  * # 平常のゆらぎの表を差し替えて測る・無関係な検知を書き出す
  * npm run bench-kyoshin -- [--tables=<平常のゆらぎの表>] [--dump-unrelated=<書き出し先>]
+ *
+ * # 並列の数（スレッドの数）を変える（既定は論理 CPU の数。1 なら並列にしない）
+ * npm run bench-kyoshin -- --jobs=8
  * ```
+ *
+ * 測る段は窓を `worker_threads` のスレッド（以下「係」）へ 1 本ずつ配って並列に流す（窓ごとに検知器を作り直すので、窓どうしは関係しない）。
+ * 結果は窓の元の並びで集計するので、表示・書き出し・ベースラインは係の数によらず同じになる。
+ * 取得（`--fetch`・`--fetch-warmup`）は測る前に窓を 1 本ずつ順に済ませ、配信元へ投げる量は係の数で変わらない。
  *
  * 検知器は組み合わせの検知器（`src/utils/kyoshinEnsembleTracker.ts`）。表の既定は
  * `public/data/kyoshin-quiet-tables.json`。
@@ -77,7 +84,9 @@
  *   決め方は `scripts/lib/kyoshinBenchCache.ts`）。環境変数 `KYOSHIN_BENCH_CACHE` で変えられる
  */
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { dirname, join } from 'node:path'
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { requireHypocenterCatalogDir } from './lib/hypocenterCatalogDir'
 import { kyoshinBenchCacheDir } from './lib/kyoshinBenchCache'
 import { createEnsembleDetector } from '../src/utils/kyoshinEnsembleDetector'
@@ -361,22 +370,26 @@ function loadFrames(label: string): LoadResult {
 }
 
 const sitesCache = new Map<string, [number, number][]>()
-async function loadSites(cfg: string, allowFetch: boolean): Promise<[number, number][] | null> {
+/** 控えにある観測点リストだけを読む（取りに行かない）。測る段（並列の係を含む）はこちらを使う */
+function loadSitesCached(cfg: string): [number, number][] | null {
   const hit = sitesCache.get(cfg)
   if (hit) return hit
   const path = `${CACHE_DIR}/sites_${cfg}.json`
-  let sites: [number, number][]
-  if (existsSync(path)) {
-    sites = JSON.parse(readFileSync(path, 'utf8')) as [number, number][]
-  } else if (allowFetch) {
-    const res = await fetch(`${SITELIST_BASE}/sitelist_${cfg}.json`)
-    const raw = (await res.json()) as { items?: [number, number][] } | [number, number][]
-    sites = (Array.isArray(raw) ? raw : (raw.items ?? [])) as [number, number][]
-    mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, JSON.stringify(sites))
-  } else {
-    return null
-  }
+  if (!existsSync(path)) return null
+  const sites = JSON.parse(readFileSync(path, 'utf8')) as [number, number][]
+  sitesCache.set(cfg, sites)
+  return sites
+}
+async function loadSites(cfg: string, allowFetch: boolean): Promise<[number, number][] | null> {
+  const cached = loadSitesCached(cfg)
+  if (cached) return cached
+  if (!allowFetch) return null
+  const path = `${CACHE_DIR}/sites_${cfg}.json`
+  const res = await fetch(`${SITELIST_BASE}/sitelist_${cfg}.json`)
+  const raw = (await res.json()) as { items?: [number, number][] } | [number, number][]
+  const sites = (Array.isArray(raw) ? raw : (raw.items ?? [])) as [number, number][]
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, JSON.stringify(sites))
   sitesCache.set(cfg, sites)
   return sites
 }
@@ -782,6 +795,192 @@ function diffBaseline(rows: { w: WindowSpec; r: Result }[]): boolean {
 }
 
 // ============================================================
+// 窓ごとの測定と並列の流し
+// ============================================================
+
+/**
+ * 窓のフレームを測定に使えるか。使えないなら理由を返す。取得の前段（{@link ensureCached}）と
+ * 測る段（{@link measureWindow}）で同じ判定を使い、前段が「測らない窓」の助走まで取りに行かないようにする。
+ */
+function framesProblem(w: WindowSpec, frames: Frame[]): string | null {
+  // 取得率が足りない窓は使わない。欠測がエンジンの状態リセットを誘発し、
+  // 「検知できなかった」という結果がデータの穴だけを理由に生まれる
+  if (frames.length / w.seconds < MIN_COVERAGE) return `取得不足 ${frames.length}/${w.seconds}`
+  // 観測点リストの版が窓の途中で変わると座標と震度の対応が崩れる（年をまたぐ窓で起こりうる）
+  const cfg = frames[0].cfg
+  if (frames.some((f) => f.cfg !== cfg)) return '窓の途中で観測点リストの版が変わっている'
+  return null
+}
+
+/** 窓 1 本の結果。並列の係からも同じ形で返り、集計は窓の元の並びで行う */
+interface WindowOutcome {
+  /** 測れなかった理由。測れたなら null */
+  skipped: string | null
+  result: Result | null
+  /** 取得率が 100% に満たないまま使った窓（取得不足で外した窓は含まない） */
+  partial: { got: number; want: number } | null
+  /** 助走の様子（止まった理由・使えなかった理由と長さ）。助走を使わない、または助走の手前で外した窓は null */
+  warmup: { why: string; length: number | null } | null
+  unrelated: UnrelatedDump[]
+}
+
+/**
+ * 窓 1 本を測る。**控えだけを読み、外へは投げない**（取得は {@link ensureCached} が先に済ませる）。
+ * 窓ごとに検知器を作り直すので、窓どうしは互いに関係せず、どの順・どの係で流しても結果は同じ。
+ */
+function measureWindow(w: WindowSpec, tables: QuietTables, useWarmup: boolean): WindowOutcome {
+  const out: WindowOutcome = { skipped: null, result: null, partial: null, warmup: null, unrelated: [] }
+  const loaded = loadFrames(w.label)
+  if (loaded.kind !== 'ok') return { ...out, skipped: loaded.kind === 'broken' ? loaded.reason : '未取得' }
+  const frames = loaded.frames
+  if (frames.length / w.seconds >= MIN_COVERAGE && frames.length < w.seconds) out.partial = { got: frames.length, want: w.seconds }
+  const problem = framesProblem(w, frames)
+  if (problem) return { ...out, skipped: problem }
+  const cfg = frames[0].cfg
+  const sites = loadSitesCached(cfg)
+  if (!sites || sites.length !== frames[0].indices.length) return { ...out, skipped: '観測点リストと震度列の長さが違う' }
+  // 助走: アプリと同じく、最後の大きな穴より後ろ（firstContinuousIndex）だけを使う。版が違う分は食わせない
+  let lead: Frame[] = []
+  if (useWarmup) {
+    const cache = loadWarmup(w.label)
+    if (!cache) {
+      out.warmup = { why: '未取得', length: null }
+    } else {
+      const all = cache.frames.filter((f) => f.ms < frames[0].ms)
+      const usable = all.slice(firstContinuousIndex([...all.map((f) => f.ms), frames[0].ms]))
+      lead = usable.filter((f) => f.cfg === cfg && f.indices.length === sites.length)
+      out.warmup = { why: lead.length < usable.length ? '版が違う分を除いた' : cache.stoppedBy, length: lead.length }
+    }
+  }
+  try {
+    const run = ensembleRunner(sites, tables)
+    for (const f of lead) run(f)
+    out.result = measure(w, frames, run, (d) => out.unrelated.push(d))
+  } catch (e) {
+    // 1 窓の異常で全窓の結果を捨てない。原因の窓が分かる形で残して次へ進む
+    out.skipped = `測定中に例外（${e instanceof Error ? e.message : String(e)}）`
+  }
+  return out
+}
+
+/**
+ * 測る前に、控えに無い窓・観測点リスト・助走を取る（`--fetch` / `--fetch-warmup` のときだけ）。
+ * **取得は窓を 1 本ずつ順に回し、1 窓の中だけ `FETCH_CONCURRENCY` 件ずつ投げる**（並列の測定とは分けて、配信元へ投げる量を変えない）。
+ */
+async function ensureCached(windows: WindowSpec[], allowFetch: boolean, fetchWarmupArg: boolean): Promise<Map<string, string>> {
+  /**
+   * 取りに行って 1 件も取れなかった窓。控えには空の配列が書かれ、`loadFrames` はそれを壊れた控え（「キャッシュが空」）として扱うので、
+   * 取った回だけは取得の結果（`取得不足 0/N`）で報告する
+   */
+  const emptyFetched = new Map<string, string>()
+  for (const w of windows) {
+    const loaded = loadFrames(w.label)
+    let frames: Frame[] | null = loaded.kind === 'ok' ? loaded.frames : null
+    if (!frames && allowFetch) {
+      frames = await fetchWindow(w)
+      if (frames.length === 0) emptyFetched.set(w.label, `取得不足 0/${w.seconds}`)
+    }
+    if (!frames || framesProblem(w, frames)) continue
+    const sites = await loadSites(frames[0].cfg, allowFetch)
+    if (!sites || sites.length !== frames[0].indices.length) continue
+    if (fetchWarmupArg && !loadWarmup(w.label)) {
+      const cache = await fetchWarmup(w, fetchFrame)
+      mkdirSync(dirname(warmupPath(w.label)), { recursive: true })
+      writeFileSync(warmupPath(w.label), JSON.stringify(cache))
+    }
+  }
+  return emptyFetched
+}
+
+/**
+ * {@link measureWindow} を呼び、測定の try の外（控えの読み込みなど）で投げた例外にどの窓だったかを付けて投げ直す。
+ * 係の中でも 1 本で流すときも同じ文言で止まるよう、両方ともここを通す
+ */
+function measureWindowLabeled(w: WindowSpec, tables: QuietTables, useWarmup: boolean): WindowOutcome {
+  try {
+    return measureWindow(w, tables, useWarmup)
+  } catch (e) {
+    throw new Error(`窓 ${w.label} を測る途中で例外（${e instanceof Error ? e.message : String(e)}）`, { cause: e })
+  }
+}
+
+/** 並列の係へ渡す初期値 */
+interface WorkerInit {
+  tables: QuietTables
+  useWarmup: boolean
+}
+
+/** 並列の係の中身。窓を 1 本受け取って測り、結果を返す。`null` を受け取ったら終わる */
+function runWorker(): void {
+  const port = parentPort
+  if (!port) throw new Error('並列の係として起動されていません')
+  const { tables, useWarmup } = workerData as WorkerInit
+  port.on('message', (m: { i: number; w: WindowSpec } | null) => {
+    if (m === null) {
+      port.close()
+      return
+    }
+    port.postMessage({ i: m.i, outcome: measureWindowLabeled(m.w, tables, useWarmup) })
+  })
+}
+
+/**
+ * 窓をすべて測る。`jobs` が 2 以上なら `worker_threads` の係へ窓を 1 本ずつ配り、空いた係から次を渡す
+ * （窓ごとに重さが違うので、先に組へ分け切るより偏らない）。結果は窓の順に並べて返す。
+ */
+async function measureAll(
+  windows: WindowSpec[], tables: QuietTables, useWarmup: boolean, jobs: number, onDone: () => void,
+): Promise<WindowOutcome[]> {
+  const outcomes: WindowOutcome[] = new Array(windows.length)
+  if (jobs <= 1) {
+    windows.forEach((w, i) => {
+      outcomes[i] = measureWindowLabeled(w, tables, useWarmup)
+      onDone()
+    })
+    return outcomes
+  }
+  let next = 0
+  const init: WorkerInit = { tables, useWarmup }
+  await Promise.all(Array.from({ length: Math.min(jobs, windows.length) }, (_, k) => new Promise<void>((resolve, reject) => {
+    // 置き場は決めたものを渡す。係ごとに `cacheDir` を引き直すと、git の起動と旧置き場の警告が係の数だけ重なる
+    const worker = new Worker(new URL(import.meta.url), { workerData: init, env: { ...process.env, KYOSHIN_BENCH_CACHE: CACHE_DIR } })
+    const give = (): void => {
+      if (next >= windows.length) {
+        worker.postMessage(null)
+        return
+      }
+      const i = next++
+      worker.postMessage({ i, w: windows[i] })
+    }
+    worker.on('message', (m: { i: number; outcome: WindowOutcome }) => {
+      outcomes[m.i] = m.outcome
+      onDone()
+      give()
+    })
+    worker.on('error', reject)
+    worker.on('exit', (code) => {
+      if (code === 0) resolve()
+      else reject(new Error(`並列の係 ${k} が終了コード ${code} で止まりました`))
+    })
+    give()
+  })))
+  // 係が途中で黙って抜けると穴が空く。穴を「測れなかった窓」に紛れさせず、ここで止める
+  const missing = outcomes.findIndex((o) => o === undefined)
+  if (missing !== -1) throw new Error(`窓 ${windows[missing].label} の結果が並列の係から返っていません`)
+  return outcomes
+}
+
+/**
+ * 並列の係の既定の数。論理 CPU の数そのまま。
+ *
+ * 係を増やすほど速く、論理 CPU の数で頭打ちになる（論理 CPU 20 の端末で、8 本→20 本が 128.8 秒→88.9 秒）。
+ * 端末ごとに数が違うので、数は書かずに論理 CPU の数から決める。ほかの重い作業と並べるなら `--jobs=N` で減らす。
+ */
+function defaultJobs(): number {
+  return Math.max(1, availableParallelism())
+}
+
+// ============================================================
 // main
 // ============================================================
 
@@ -796,6 +995,14 @@ async function main(): Promise<void> {
   const useWarmup = argv.includes('--warmup') || fetchWarmupArg || warmupDryRun
   if (useWarmup && updateBaseline) {
     console.error('--warmup ではベースラインを更新しません（入れ替えるときに決める）')
+    process.exit(1)
+  }
+  // 並列の係の数。取得（数十分かかりうる）より前に確かめる。`--jobs 8` のような書き方を黙って既定で流さない
+  const jobsArgs = argv.filter((a) => a.startsWith('--jobs'))
+  const jobsArg = jobsArgs[0]
+  const jobs = jobsArg === undefined ? defaultJobs() : Number(jobsArg.slice('--jobs='.length))
+  if (jobsArgs.length > 1 || (jobsArg !== undefined && (!jobsArg.startsWith('--jobs=') || !Number.isInteger(jobs) || jobs < 1))) {
+    console.error(`--jobs の指定が不正です（${jobsArgs.join(' ')}）。--jobs=N の形で 1 以上の整数を 1 回だけ指定してください`)
     process.exit(1)
   }
   const tablesPath = argv.find((a) => a.startsWith('--tables='))?.slice('--tables='.length) ?? 'public/data/kyoshin-quiet-tables.json'
@@ -857,68 +1064,29 @@ async function main(): Promise<void> {
   const skipped: { w: WindowSpec; reason: string }[] = []
   /** 取得率が 100% に満たないまま測定に使った窓（欠測はあるが判断はできる範囲）。 */
   const partial: { label: string; got: number; want: number }[] = []
+  const emptyFetched = allowFetch || fetchWarmupArg ? await ensureCached(windows, allowFetch, fetchWarmupArg) : new Map<string, string>()
+
+  console.log(`並列の係 ${jobs}（論理 CPU ${availableParallelism()}）`)
+  const startedMs = Date.now()
   let done = 0
-  for (const w of windows) {
-    let frames: Frame[]
-    const loaded = loadFrames(w.label)
-    if (loaded.kind === 'ok') frames = loaded.frames
-    else if (allowFetch) frames = await fetchWindow(w)
-    else {
-      skipped.push({ w, reason: loaded.kind === 'broken' ? loaded.reason : '未取得' })
-      continue
-    }
-
-    // 取得率が足りない窓は使わない。欠測がエンジンの状態リセットを誘発し、
-    // 「検知できなかった」という結果がデータの穴だけを理由に生まれる
-    if (frames.length / w.seconds < MIN_COVERAGE) {
-      skipped.push({ w, reason: `取得不足 ${frames.length}/${w.seconds}` })
-      continue
-    }
-    if (frames.length < w.seconds) partial.push({ label: w.label, got: frames.length, want: w.seconds })
-
-    // 観測点リストの版が窓の途中で変わると座標と震度の対応が崩れる（年をまたぐ窓で起こりうる）
-    const cfg = frames[0].cfg
-    if (frames.some((f) => f.cfg !== cfg)) {
-      skipped.push({ w, reason: '窓の途中で観測点リストの版が変わっている' })
-      continue
-    }
-    const sites = await loadSites(cfg, allowFetch)
-    if (!sites || sites.length !== frames[0].indices.length) {
-      skipped.push({ w, reason: '観測点リストと震度列の長さが違う' })
-      continue
-    }
-    // 助走: アプリと同じく、最後の大きな穴より後ろ（firstContinuousIndex）だけを使う。版が違う分は食わせない
-    let lead: Frame[] = []
-    if (useWarmup) {
-      let cache = loadWarmup(w.label)
-      if (!cache && fetchWarmupArg) {
-        cache = await fetchWarmup(w, fetchFrame)
-        mkdirSync(dirname(warmupPath(w.label)), { recursive: true })
-        writeFileSync(warmupPath(w.label), JSON.stringify(cache))
-      }
-      if (!cache) {
-        warmupTally['未取得'] = (warmupTally['未取得'] ?? 0) + 1
-      } else {
-        const all = cache.frames.filter((f) => f.ms < frames[0].ms)
-        const usable = all.slice(firstContinuousIndex([...all.map((f) => f.ms), frames[0].ms]))
-        lead = usable.filter((f) => f.cfg === cfg && f.indices.length === sites.length)
-        const why = lead.length < usable.length ? '版が違う分を除いた' : cache.stoppedBy
-        warmupTally[why] = (warmupTally[why] ?? 0) + 1
-        warmupLengths.push(lead.length)
-      }
-    }
-    try {
-      const run = ensembleRunner(sites, tables)
-      for (const f of lead) run(f)
-      rows.push({ w, r: measure(w, frames, run, (d) => unrelatedDump.push(d)) })
-    } catch (e) {
-      // 1 窓の異常で全窓の結果を捨てない。原因の窓が分かる形で残して次へ進む
-      skipped.push({ w, reason: `測定中に例外（${e instanceof Error ? e.message : String(e)}）` })
-      continue
-    }
+  const outcomes = await measureAll(windows, tables, useWarmup, jobs, () => {
     done++
     if (done % 100 === 0) process.stdout.write(`  …${done}/${windows.length}\n`)
-  }
+  })
+  console.log(`測定 ${((Date.now() - startedMs) / 1000).toFixed(1)} 秒`)
+
+  // 窓の元の並びで積む（並列の係が返した順に積むと、表示・書き出し・ベースラインの並びが毎回変わる）
+  windows.forEach((w, i) => {
+    const o = outcomes[i]
+    if (o.partial) partial.push({ label: w.label, ...o.partial })
+    if (o.warmup) {
+      warmupTally[o.warmup.why] = (warmupTally[o.warmup.why] ?? 0) + 1
+      if (o.warmup.length !== null) warmupLengths.push(o.warmup.length)
+    }
+    unrelatedDump.push(...o.unrelated)
+    if (o.skipped !== null || !o.result) skipped.push({ w, reason: emptyFetched.get(w.label) ?? o.skipped ?? '結果が無い' })
+    else rows.push({ w, r: o.result })
+  })
 
   if (skipped.length > 0) {
     console.log('')
@@ -973,7 +1141,12 @@ async function main(): Promise<void> {
   if (changed) console.log('意図した変更なら `-- --update-baseline` で受け入れてください')
 }
 
-main().catch((err) => {
-  console.error(err)
-  process.exit(1)
-})
+// 同じファイルを並列の係としても起動する（`measureAll`）。係では main を走らせない
+if (isMainThread) {
+  main().catch((err) => {
+    console.error(err)
+    process.exit(1)
+  })
+} else {
+  runWorker()
+}
