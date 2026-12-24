@@ -1,6 +1,25 @@
 {
   "versions": [
     {
+      "version": "7.5.0",
+      "date": "2026-12-25",
+      "added": [
+        {
+          "text": "設定の「開発・検証」に、揺れの検知から震源を推定するベータ機能を追加",
+          "variant": "both",
+          "translations": {
+            "en": "Added a beta feature in Settings > Development and testing that estimates the hypocenter from detected shaking",
+            "zh-Hans": "在设置的「开发、验证」中新增根据检测到的晃动推定震源的测试版功能",
+            "zh-Hant": "在設定的「開發、驗證」中新增根據偵測到的搖晃推定震源的測試版功能",
+            "ko": "설정의 '개발·검증'에 감지된 흔들림으로 진원을 추정하는 베타 기능 추가",
+            "pt-BR": "Adicionado em Configurações > Desenvolvimento um recurso beta que estima o hipocentro a partir do tremor detectado",
+            "es": "Se añadió en Configuración > Desarrollo y pruebas una función beta que estima el hipocentro a partir del temblor detectado"
+          }
+        }
+      ],
+      "fixed": []
+    },
+    {
       "version": "7.4.0",
       "date": "2026-12-20",
       "added": [
