@@ -67,6 +67,8 @@ export const OFFLINE_DATA_EXCLUDED: readonly { path: string; reason: string }[] 
   { path: 'historical-archives/', reason: 'ローカル履歴アーカイブ。再生するときだけ読む' },
   { path: 'historical-archives-kyoshin/', reason: '手元で生成した K-NET 由来の再生データ（Git 管理外）' },
   { path: 'test-telegrams/', reason: 'テストボタンが流す電文。押されたときだけ読む（検証用で、オフラインで要らない）' },
+  { path: 'kyoshin-depth-prior.json', reason: '揺れ検知からの震源推定（開発者タブのベータ・既定はオフ）を入れたときだけ読む' },
+  { path: 'epicenter-regions.json', reason: '揺れ検知から推定した震源（開発者タブのベータ・既定はオフ）の震央地名を引くときだけ読む' },
 ]
 
 /**

@@ -105,6 +105,11 @@ import { countdownBeepTarget, useSWaveCountdown } from './hooks/useSWaveCountdow
 import { pickArrivalEews, pickPublicWaveEews } from './utils/countdownEew'
 import { useArrivalTokenCheck } from './hooks/useArrivalToken'
 import { usePsWaveCalc } from './hooks/usePsWaveCalc'
+import type { HypocenterEstimate } from './utils/kyoshinHypocenterTracker'
+import { useKyoshinHypocenterAlerts } from './hooks/useKyoshinHypocenterAlerts'
+
+/** 推定した震源を出さないときに渡す、いつも同じ空の並び（下流の描き直しを起こさない） */
+const NO_KYOSHIN_HYPOCENTERS: HypocenterEstimate[] = []
 import { useQuakeHeatmap } from './hooks/useQuakeHeatmap'
 import { useDebouncedValue } from './hooks/useDebouncedValue'
 import { collectQuakesToNotify, quakeCancelToNotify, scheduleQuakeCancelNotification, scheduleQuakeNotification, type QuakeNotification, type QuakeNotifiedState } from './utils/quakeNotification'
@@ -1098,7 +1103,7 @@ export function App() {
   // 「取り消されました」で置き換える。全体か一部かは、取消を当てた側が決めた結果（`LiveEventMeta.quakeCancel`）から取る
   const pendingQuakeCancelNotifyRef = useRef<{ cancel: JMAQuake; whole: boolean }[]>([])
   // ライブイベント受信処理（通知音・タイトル・タブ切替・読み上げ・ブラウザ通知）
-  const { handleLiveEvent, resetTracking, restorePreWindowTracking, restoreStartupEews, obsUpdateStatus, areaGradeChangedKeys, tsunamiValueMarks, focusedDistrict, eewNoForecastSettledKeys, speakKyoshinDetection } = useLiveEventHandler({
+  const { handleLiveEvent, resetTracking, restorePreWindowTracking, restoreStartupEews, obsUpdateStatus, areaGradeChangedKeys, tsunamiValueMarks, focusedDistrict, eewNoForecastSettledKeys, speakKyoshinDetection, speakKyoshinHypocenter } = useLiveEventHandler({
     settings: speechSettings, title, earthquakesRef, tsunamisRef, nankaiActiveRef,
     setActiveTabNonRealtime, setActiveTabRealtimeOnUpdate, setActiveTabRealtimeUrgent,
     followSpeechTab, preSpeechTab, speechFollow, unreceivedFollow, telegramTextFollow,
@@ -2876,7 +2881,7 @@ export function App() {
   )
   // 遡りの取り込み（`kyoshin.backfill`）は海底の点を外さず、記録の外も埋めていない。読み込んだ波形の供給は遡りを呼ばない
   // （`kyoshinLocalArchiveSource` は `sink.backfill` を使わない）ので、読み込んだ波形がここから入ることは無い
-  const kyoshinV2 = useKyoshinDetectorV2(kyoshin.sites, kyoshinDetectorIndices, kyoshin.dataTime, kyoshin.sitesSiteConfigId, kyoshin.indicesSiteConfigId, true, kyoshin.supplyKey, kyoshinDetectorWarmup, kyoshin.backfill)
+  const kyoshinV2 = useKyoshinDetectorV2(kyoshin.sites, kyoshinDetectorIndices, kyoshin.dataTime, kyoshin.sitesSiteConfigId, kyoshin.indicesSiteConfigId, true, kyoshin.supplyKey, kyoshinDetectorWarmup, kyoshin.backfill, settings.kyoshinHypocenterBeta)
   // 検知の束の広がりを EEW の自動解除へ渡す（`utils/eewSpreadHold.ts`）。供給が作り直される（時間軸が変わる）と
   // データ時刻が空になり、検知器は束の名前を振り直すので、そのとき覚えた束を捨てる
   useEffect(() => {
@@ -3010,6 +3015,22 @@ export function App() {
   // EEWデータから P波・S波半径を自前計算（100ms更新でスムーズ拡張）
   // eewsForMap（activeEEWsNoCancelled の配列）と同一内容のため使い回して二重 useMemo を避ける。
   const psWave = usePsWaveCalc(eewsForMap, replayTimeOffset)
+  // 揺れ検知から推定した震源（開発者タブのベータ）。**速報が出ている間は出さない** —— 求められたのは
+  // 「EEWが出ていないときの震源推定と予報円の表示」（2026-12-24 ユーザー原文）
+  // 速報と同じ時に生きていた束は、速報が消えた後も出さない（その地震は速報が伝えた。消えた瞬間に、発生から
+  // 時間のたった大きな円が現れるのを防ぐ）。覚えるのは生きている束だけ
+  const eewSuppressedHypoRef = useRef(new Set<string>())
+  const kyoshinHypocentersShown = useMemo(() => {
+    const hidden = eewSuppressedHypoRef.current
+    const liveIds = new Set(kyoshinV2.detections.map(d => d.id))
+    for (const id of [...hidden]) if (!liveIds.has(id)) hidden.delete(id)
+    if (eewsForMap.length > 0) {
+      for (const id of liveIds) hidden.add(id)
+      return NO_KYOSHIN_HYPOCENTERS
+    }
+    const shown = kyoshinV2.hypocenters.filter(h => !hidden.has(h.detectionId))
+    return shown.length === kyoshinV2.hypocenters.length ? kyoshinV2.hypocenters : shown.length === 0 ? NO_KYOSHIN_HYPOCENTERS : shown
+  }, [eewsForMap.length, kyoshinV2.detections, kyoshinV2.hypocenters])
 
   const home = useMemo(
     () => (settings.homeLat !== null && settings.homeLng !== null
@@ -3185,6 +3206,15 @@ export function App() {
   })
   // 宣言が useReplayController より後になるため ref 経由で渡す（上記 resetLocalState 参照）。
   resetKyoshinAlertsRef.current = kyoshinAlerts.resetForReplay
+  // 推定した震源（開発者タブのベータ）が地図に出たときの読み上げ・ブラウザ通知（→ hooks/useKyoshinHypocenterAlerts.ts）。
+  // 知らせたかの記憶は地図に出ている推定に合わせて捨てるので、リプレイの開始・停止で束が消えれば自然に戻る
+  useKyoshinHypocenterAlerts({
+    hypocenters: kyoshinHypocentersShown,
+    settings,
+    activeEEWsRef,
+    speakHypocenter: speakKyoshinHypocenter,
+    detections: kyoshinV2.detections,
+  })
 
   // 報の一覧で前の報を押している間は、地図もその報の時点にする（→ `historyView`）
   const mapHistoryView = mapTab === 'earthquake' ? historyView : null
@@ -3652,6 +3682,8 @@ export function App() {
                 kyoshinStale={kyoshinHeld.stale}
                 kyoshinSubIndices={kyoshinSubIndices}
                 kyoshinPsWave={psWave}
+                kyoshinHypocenters={kyoshinHypocentersShown}
+                kyoshinHypocenterOpacity={settings.kyoshinHypocenterOpacity}
                 eews={eewsForMap}
                 detectedPoints={kyoshinView.detectedPoints}
                 candidatePoints={kyoshinView.candidatePoints}
@@ -3933,6 +3965,7 @@ export function App() {
               <RealtimeTab
                 eews={eewsForPanel}
                 kyoshinV2Detections={kyoshinV2.detections}
+                kyoshinHypocenters={kyoshinHypocentersShown}
                 kyoshinDetectedPoints={kyoshinDetectedPoints}
                 swaveArrival={swaveArrival}
                 visible={activeTab === 'realtime' && !panelCollapsed}

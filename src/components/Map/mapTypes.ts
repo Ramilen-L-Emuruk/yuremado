@@ -1,6 +1,7 @@
 import type * as maplibregl from 'maplibre-gl'
 import type { JMAQuake, JMATsunami, TsunamiObservation, EEWAlert, JMALpgm, JMAEstimatedIntensity } from '../../types/earthquake'
 import type { SiteCoords, PsWaveCircle } from '../../services/kyoshin'
+import type { HypocenterEstimate } from '../../utils/kyoshinHypocenterTracker'
 import type { DetectedPoint } from '../../utils/kyoshinDetectionView'
 import type { HeatPoint } from '../../utils/quakeHeatmap'
 import type { CatalogPointCloud, CatalogColorBy } from '../../utils/hypocenterCatalogView'
@@ -166,6 +167,10 @@ export interface JapanMapProps {
   /** 震度0ドット（KyoshinSubThresholdGL）専用の慢性ノイズ床フィルタ適用済みインデックス。未指定時は kyoshinIndices をそのまま使う。 */
   kyoshinSubIndices?: number[]
   kyoshinPsWave?: PsWaveCircle[]
+  /** 揺れ検知から推定した震源（開発者タブのベータ。速報が出ている間は渡さない）。円は描くたびに時刻から作り、印は震央に置く */
+  kyoshinHypocenters?: HypocenterEstimate[]
+  /** 推定した震源の円と印の濃さ（0.1〜1。設定 `kyoshinHypocenterOpacity`） */
+  kyoshinHypocenterOpacity?: number
   eews?: EEWAlert[]
   /**
    * confirmed 全イベントの描く点（`drawnKeys`）。**検知点マーカー・カメラの寄り先・検知の継続判定**に使う

@@ -3037,6 +3037,32 @@ export const SettingsTab = memo(function SettingsTab({ settings, onUpdate, arriv
         </Row>
       </Section>
 
+      {/* 置き場所と既定のオフは 2026-12-24 ユーザー原文「これは開発者タブにオンオフの設定置いて置きたい。betaってことで。デフォルトはオフ」 */}
+      <Section category="dev" title={w.sections.beta}>
+        <Row label={w.beta.kyoshinHypocenter.label} description={w.beta.kyoshinHypocenter.description}>
+          <Toggle checked={settings.kyoshinHypocenterBeta} onChange={v => onUpdate('kyoshinHypocenterBeta', v)} />
+        </Row>
+        {/* 2026-12-25 ユーザー原文「うすさ調整できるようにしてほしいかも。」。切っている間は行ごと出さない（音量の行と同じ） */}
+        {settings.kyoshinHypocenterBeta && (
+          <Row label={w.beta.kyoshinHypocenterOpacity.label} description={w.beta.kyoshinHypocenterOpacity.description}>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-secondary w-8 text-right">
+                {Math.round(settings.kyoshinHypocenterOpacity * 100)}%
+              </span>
+              <input
+                type="range"
+                min={0.1}
+                max={1}
+                step={0.05}
+                value={settings.kyoshinHypocenterOpacity}
+                onChange={e => onUpdate('kyoshinHypocenterOpacity', Number(e.target.value))}
+                className="w-24 accent-blue-500"
+              />
+            </div>
+          </Row>
+        )}
+      </Section>
+
       <Section category="dev" title={w.sections.diag}>
         <Row
           label={w.diag.row.label}

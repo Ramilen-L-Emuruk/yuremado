@@ -354,6 +354,7 @@ export const enSpeech: SpeechWords = {
   kyoshin: {
     detected: (name) => (name ? `Shaking detected: ${name}.` : 'Shaking detected.'),
     otherRegion: (name) => (name ? `Shaking also detected: ${name}.` : 'Shaking also detected at another location.'),
+    hypocenter: (name, km) => (name ? `Estimated hypocenter: ${name}, depth about ${kilometers(km)}.` : `Estimated hypocenter: depth about ${kilometers(km)}.`),
   },
   internationalTsunami: {
     label: en.quake.infoName.internationalTsunami,

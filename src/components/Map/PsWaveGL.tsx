@@ -29,7 +29,11 @@ import { guardRender } from './gl/guardRender'
 // 後端フェード（揺れ継続時間を過ぎた領域）の幅パラメータ（Leaflet 版と一致）。
 const TRAILING_EDGE_FADE_RATIO = 0.2
 const TRAILING_EDGE_FADE_MIN_KM = 15
-const LYR = 'pswave'
+const EEW_LYR = 'pswave'
+/** 揺れ検知から推定した震源の円（`variant: 'estimate'`）のレイヤー */
+const ESTIMATE_LYR = 'pswave-estimate'
+/** `liveCircles` を渡したときに描き直しを頼む間隔（`usePsWaveCalc` の更新間隔と同じ） */
+const LIVE_REPAINT_MS = 100
 /** 描画の不調を知らせるときの表示名（`utils/renderHealth.ts`）。 */
 const LABEL: MapLayerName = 'psWave'
 
@@ -183,10 +187,28 @@ interface Props {
   psWave: PsWaveCircle[]
   /** リアルタイム震度モードのとき不透明、それ以外は半透明（EEW 震源×印と同じ扱い）。 */
   fullOpacity: boolean
+  /** 速報の予報円（`eew`）か、揺れ検知から推定した震源の円（`estimate`。S 波の縁も破線） */
+  variant: 'eew' | 'estimate'
+  /**
+   * 濃さ（0〜1）。不透明度と S 波の塗りに掛ける。速報の円は 1、推定の円は設定 `kyoshinHypocenterOpacity`
+   * （2026-12-24 ユーザー原文「もちろん予測の表示時は薄く書くとか区別はする前提です。」・2026-12-25「うすさ調整できるようにしてほしいかも。」）
+   */
+  opacityScale: number
+  /**
+   * 描くたびに円を作る関数（推定の円）。渡すと `psWave` の代わりにこれを描き、100ms ごとに描き直しを頼む ——
+   * 円を React の state にすると、出ている間ずっと App 全体が描き直されるため。速報の円は `null`（`psWave` を描く）
+   */
+  liveCircles: (() => PsWaveCircle[]) | null
 }
 
-export function PsWaveGL({ psWave, fullOpacity }: Props) {
+export function PsWaveGL({ psWave, fullOpacity, variant, opacityScale, liveCircles }: Props) {
+  const liveCirclesRef = useRef(liveCircles)
+  liveCirclesRef.current = liveCircles
   const map = useMapGL()
+  const LYR = variant === 'estimate' ? ESTIMATE_LYR : EEW_LYR
+  const estimate = variant === 'estimate'
+  const opacityScaleRef = useRef(opacityScale)
+  opacityScaleRef.current = opacityScale
   const psWaveRef = useRef<PsWaveCircle[]>(psWave)
   const fullOpacityRef = useRef(fullOpacity)
   const triggerRef = useRef<(() => void) | null>(null)
@@ -241,7 +263,8 @@ ${VERT_BODY}`,
     }
 
     const customLayer: OrderedCustomLayer = {
-      id: LYR,
+      // `LYR` と同じ値。仕様書の列挙のテストが静的に読めるよう、2 つの定数のどちらかで書く
+      id: estimate ? ESTIMATE_LYR : EEW_LYR,
       type: 'custom',
       renderingMode: '2d',
       onAdd(_m, gl2) {
@@ -270,7 +293,7 @@ ${VERT_BODY}`,
       },
       render: guardRender(LYR, LABEL, (gl2, args) => {
         const gl = gl2 as WebGL2RenderingContext
-        const circles = psWaveRef.current
+        const circles = liveCirclesRef.current ? liveCirclesRef.current() : psWaveRef.current
         if (circles.length === 0) {
           // **描くものが無くなったら取り下げる**（§16「隠したら取り下げる」）。予報円は
           // 緊急地震速報が失効すれば消えるので、残すと**平常時にバナーが居座る**
@@ -314,7 +337,7 @@ ${VERT_BODY}`,
         applyProjectionUniforms(gl, u, args)
         const dpr = map.getPixelRatio()
         gl.uniform1f(u.u_strokePx, STROKE_PX * dpr)
-        const opacity = fullOpacityRef.current ? 1 : 0.4
+        const opacity = (fullOpacityRef.current ? 1 : 0.4) * opacityScaleRef.current
         gl.uniform1f(u.u_opacity, opacity)
 
         for (const c of circles) {
@@ -330,11 +353,11 @@ ${VERT_BODY}`,
             const fadeOuterR = innerR > 0 ? Math.min((sInnerKm + fadeWidthKm) / c.sRadius, 1) : 0
 
             gl.uniform1f(u.u_radiusKm, c.sRadius)
-            gl.uniform4f(u.u_fill, S_FILL[0], S_FILL[1], S_FILL[2], S_FILL_ALPHA)
+            gl.uniform4f(u.u_fill, S_FILL[0], S_FILL[1], S_FILL[2], S_FILL_ALPHA * opacityScaleRef.current)
             gl.uniform4f(u.u_stroke, S_STROKE[0], S_STROKE[1], S_STROKE[2], 1)
             gl.uniform1f(u.u_innerR, innerR)
             gl.uniform1f(u.u_fadeOuterR, fadeOuterR)
-            gl.uniform1f(u.u_dashCount, 0)
+            gl.uniform1f(u.u_dashCount, estimate ? dashCountFor(c.lng, c.lat, c.sRadius) : 0)
             gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0)
           }
 
@@ -426,13 +449,20 @@ ${VERT_BODY}`,
       // 報告した失敗が消えずに残る。
       clearRenderFailuresFor(LYR)
     }
-  }, [map])
+  }, [map, LYR, estimate])
 
   // データ更新時にも再描画をリクエスト（CustomLayer の render は camera 変化時にしか
   // 自動で呼ばれないため、triggerRepaint で明示的に次フレームの描画を予約する）。
   useEffect(() => {
     triggerRef.current?.()
-  }, [psWave, fullOpacity])
+  }, [psWave, fullOpacity, opacityScale, liveCircles])
+
+  // 描くたびに円を作る形（推定の円）は、広がる円を描き直すために 100ms ごとに頼む（速報の円の state の更新と同じ間隔）
+  useEffect(() => {
+    if (!liveCircles) return
+    const id = setInterval(() => triggerRef.current?.(), LIVE_REPAINT_MS)
+    return () => clearInterval(id)
+  }, [liveCircles])
 
   return null
 }

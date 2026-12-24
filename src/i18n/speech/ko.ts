@@ -341,6 +341,7 @@ export const koSpeech: SpeechWords = {
   kyoshin: {
     detected: (name) => (name ? `${name}에서 흔들림 감지.` : '흔들림 감지.'),
     otherRegion: (name) => (name ? `${name}에서도 흔들림 감지.` : '다른 지점에서도 흔들림 감지.'),
+    hypocenter: (name, km) => (name ? `추정 진원, ${name}, 깊이 약 ${km}킬로미터.` : `추정 진원, 깊이 약 ${km}킬로미터.`),
   },
   internationalTsunami: {
     label: INTERNATIONAL_TSUNAMI,

@@ -97,7 +97,7 @@ interface Props {
 function mount(initial: Partial<Props> = {}) {
   const base: Props = { sites: SITES, v: SHAKE, t: at(0), sCfg: 'cfg', iCfg: 'cfg', k: SUPPLY_KEY, w: NO_WARMUP, b: null, ...initial }
   const view = renderHook(
-    (p: Props) => useKyoshinDetectorV2(p.sites, p.v, p.t, p.sCfg, p.iCfg, true, p.k, p.w, p.b),
+    (p: Props) => useKyoshinDetectorV2(p.sites, p.v, p.t, p.sCfg, p.iCfg, true, p.k, p.w, p.b, false),
     { initialProps: base },
   )
   let cur = base

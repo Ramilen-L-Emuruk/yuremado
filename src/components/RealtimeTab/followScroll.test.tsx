@@ -63,7 +63,7 @@ const tab = (eew: EEWAlert | EEWAlert[], opts: { speaking?: boolean; visible?: b
       eewNoForecastSettledKeys={new Set()}
       eews={Array.isArray(eew) ? eew : [eew]}
       swaveArrival={null}
-      kyoshinV2Detections={[]}
+      kyoshinV2Detections={[]} kyoshinHypocenters={[]}
       kyoshinDetectedPoints={[]}
       visible={opts.visible ?? true}
       speakingEewKey={opts.speaking ? 'evt-A' : null}

@@ -1,7 +1,7 @@
 // リアルタイムタブの右パネル。地図エリアは JapanMap が強震モニタ（観測点）と
 // 予報円を描画し、ここでは EEW 情報カード・強震モニタ検知(V2)カード・注記を表示する。
 // 震度スケールの凡例は地図へ重ねる `MapLegend` が持つ（同じものを 2 箇所に出さない）。
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFieldFlash, type FieldFlash } from '../../hooks/useFieldFlash'
 import { EEW_FLASH_COLOR, UPDATE_MARK_WASH, EEW_HIGHLIGHT_FADE_MS } from '../../utils/updateMark'
 import type { EEWAlert } from '../../types/earthquake'
@@ -30,6 +30,9 @@ import { log } from '../../utils/logger'
 import { hasKnownEpicenter } from '../../utils/geo'
 import { getSubRegionsCache, onSubRegionsLoaded, type SubRegion } from '../../utils/subregions'
 import { dominantRegionName } from '../../utils/kyoshinRegionName'
+import type { HypocenterEstimate } from '../../utils/kyoshinHypocenterTracker'
+import { hypocenterPhrase, localizeEstimatePlaceName } from '../../utils/kyoshinHypocenterAnnounce'
+import { useEpicenterRegionLookup } from '../../hooks/useEpicenterRegionLookup'
 import { useMessages, usePlaceNames } from '../../i18n/I18nProvider'
 import type { PlaceNameLookup } from '../../i18n/placeNames'
 import { eewPrefDisplayName } from '../../data/eewPrefectureCodes'
@@ -58,6 +61,11 @@ interface Props {
   swaveArrival: SWaveArrival | null
   /** V2 検知エンジンの検知イベント（音・自動タブ切替・自動フィット・カード表示を駆動）。 */
   kyoshinV2Detections: readonly EnsembleDetection[]
+  /**
+   * 揺れ検知から推定した震源（開発者タブのベータ）。**地図に出しているのと同じ並び**（App の `kyoshinHypocentersShown`。
+   * 速報が出ている間は空）。検知カードに、その束の推定が出ている間だけ 1 行ずつ添える。
+   */
+  kyoshinHypocenters: readonly HypocenterEstimate[]
   /**
    * 検知カードが集計する観測点。**地図の検知点マーカーが描くのと同一の点列**を受け取る
    * （`deriveKyoshinView` が描く点（`drawnKeys`）から用意する。両者で別々に計算すると黙って食い違う）。
@@ -1417,10 +1425,13 @@ function KyoshinGatePanel({ events, points, subregions, settled }: {
 
 // 強震モニタ検知の集約カード。
 // 大地震では揺れが複数の束に分かれるため、検知器は複数の検知を同時に返す。これを「1 つの揺れ」として 1 枚に集約表示する
-// （震源を推定しないため、揺れている地域数と全体の震度分布・最大リアルタイム震度を主情報とする）。
+// （震源は主情報にしないので、揺れている地域数と全体の震度分布・最大リアルタイム震度を主情報とする。開発者タブのベータで
+// 推定した震源は、出ている間だけ 1 行添える）。
 // 複数地域にまたがる場合は「広域」を示し、N 件の別地震のように見えるのを防ぐ。
-function KyoshinDetectionSummary({ events, points, visible, subregions }: {
+function KyoshinDetectionSummary({ events, hypocenters, points, visible, subregions }: {
   events: readonly EnsembleDetection[]
+  /** 推定した震源（地図に出しているもの）。このカードの束のものだけを 1 行ずつ出す */
+  hypocenters: readonly HypocenterEstimate[]
   /** 地図の検知点マーカーが描くのと同一の点列（`deriveKyoshinView` が用意する）。 */
   points: DetectedPoint[]
   /** 一次細分区域の境界（最も強く揺れている区域名を引く）。未読み込みなら null */
@@ -1552,6 +1563,22 @@ function KyoshinDetectionSummary({ events, points, visible, subregions }: {
   const subZeroTileLabel = /^\d/.test(subZeroLabel) ? subZeroLabel : BELOW_ZERO_SHORT_LABEL
   const maxLabelShown = maxLabel ?? (belowZero ? subZeroTileLabel : null)
   const strongestName = settled ? null : strongestRegionName(points, subregions, place)
+  // 推定した震源の行（開発者タブのベータ。2026-12-25 ユーザー回答「「推定震源、〇〇」でどう？」「深さを添える (Recommended)」）。
+  // このカードの束のものだけ、地図に出ている間だけ出す。地名は 3 つの出口で共通の `estimatePlaceName`（震央地名。
+  // 2026-12-25 ユーザー回答「震央地名にする (Recommended)」）から引く。表は推定が出たときに初めて取りに行く。
+  // 区域の点内判定は推定の並びが変わったときだけ回す（検知の束は毎秒作り直されるので、束での絞り込みは後で行う）
+  const epicenterLookup = useEpicenterRegionLookup(hypocenters.length > 0)
+  const hypocenterTexts = useMemo(
+    () => hypocenters.map((est) => {
+      const phrase = hypocenterPhrase(est, epicenterLookup)
+      const name = phrase.regionName === null ? null : localizeEstimatePlaceName(phrase.regionName, place)
+      return { detectionId: est.detectionId, text: dt.hypocenter(name, phrase.depthKm) }
+    }),
+    [hypocenters, epicenterLookup, place, dt],
+  )
+  const hypocenterLines = hypocenterTexts.length === 0
+    ? hypocenterTexts
+    : hypocenterTexts.filter(h => events.some(e => e.id === h.detectionId))
 
   return (
     <div className="bg-card rounded-md overflow-hidden" style={{ border: `2px solid ${frameBorder}` }}>
@@ -1628,6 +1655,9 @@ function KyoshinDetectionSummary({ events, points, visible, subregions }: {
           {strongestName && (
             <span className="text-[length:var(--qk-fs)] text-secondary">{dt.strongest(strongestName)}</span>
           )}
+          {hypocenterLines.map(l => (
+            <span key={l.detectionId} className="text-[length:var(--qk-fs)] text-secondary">{l.text}</span>
+          ))}
           <span className="text-[length:var(--qk-fs)] text-secondary">
             {activeCount > 0
               ? dt.reacting(activeCount + subZeroCount)
@@ -1648,7 +1678,7 @@ function KyoshinDetectionSummary({ events, points, visible, subregions }: {
 }
 
 // React.memo 化の理由と props 参照安定性の要件は docs/spec/architecture-spec.md 参照。
-export const RealtimeTab = memo(function RealtimeTab({ eews, kyoshinV2Detections, kyoshinDetectedPoints, swaveArrival, visible, speakingEewKey, eewNoForecastSettledKeys, activeLpgmEventId, onToggleLpgm, onDeactivateLpgm }: Props) {
+export const RealtimeTab = memo(function RealtimeTab({ eews, kyoshinV2Detections, kyoshinHypocenters, kyoshinDetectedPoints, swaveArrival, visible, speakingEewKey, eewNoForecastSettledKeys, activeLpgmEventId, onToggleLpgm, onDeactivateLpgm }: Props) {
   // ブラウザのタブ・ウィンドウ側の可視性は App では判らないため、ここで合成する。
   const pageVisible = usePageVisible()
   const subregions = useLoadedSubRegions()
@@ -1716,7 +1746,7 @@ export const RealtimeTab = memo(function RealtimeTab({ eews, kyoshinV2Detections
         if (events.length === 0) return null
         return (
           <div className="flex flex-col gap-2">
-            <KyoshinDetectionSummary events={events} points={kyoshinDetectedPoints} visible={visible && pageVisible} subregions={subregions} />
+            <KyoshinDetectionSummary events={events} hypocenters={kyoshinHypocenters} points={kyoshinDetectedPoints} visible={visible && pageVisible} subregions={subregions} />
             <p className="text-[length:var(--qk-fs)] text-secondary">{rt.detection.intensityNote}</p>
           </div>
         )

@@ -504,6 +504,11 @@ export const ja = {
       detailClose: '判定の内訳を閉じる',
       /** 内訳の地域ごとの見出し（`name` は最も強く揺れている区域。引けなければ null） */
       region: (index: number, name: string | null, tier: string) => `地域 ${index}${name ? `・${name}` : ''}（${tier}）`,
+      /**
+       * 揺れ検知から推定した震源の行（開発者タブのベータ。2026-12-25 ユーザー回答「「推定震源、〇〇」でどう？」
+       * 「深さを添える (Recommended)」「震央地名にする (Recommended)」）。`name` は震央地名（引けなければ null）、`km` は 10 km 刻みに丸めた深さ
+       */
+      hypocenter: (name: string | null, km: number) => (name ? `推定震源、${name}・深さ約${km}km` : `推定震源・深さ約${km}km`),
       intensityNote: '※気象庁が発表する震度とは計算方法が異なり、単純には比較できません。',
     },
     /** 検知の根拠（`utils/kyoshinEnsembleEvidence.ts`） */
@@ -1071,6 +1076,7 @@ export const ja = {
       test: 'テスト機能',
       replay: 'テスト時刻設定',
       knet: '地震波形データの取り込み',
+      beta: 'ベータ機能',
       diag: '診断ログ',
     },
     common: {
@@ -2200,6 +2206,18 @@ export const ja = {
       noWaveform: '波形なし（読み込み直してください）',
       deleteFailed: '削除に失敗しました（この端末では保存機能が使えない可能性があります）',
     },
+    /** 開発者タブのベータ機能（2026-12-24 ユーザー原文「これは開発者タブにオンオフの設定置いて置きたい。betaってことで。デフォルトはオフ」。文面は案） */
+    beta: {
+      kyoshinHypocenter: {
+        label: '揺れの検知から震源を推定する（ベータ）',
+        description: 'オンにすると、緊急地震速報の出ていない揺れについて、検知した観測点の揺れ始めから震源を推定し、確かさの条件を満たしたときだけ地図に薄い印と円で出します。推定は気象庁の発表ではありません。',
+      },
+      /** 2026-12-25 ユーザー原文「うすさ調整できるようにしてほしいかも。」。文面は案 */
+      kyoshinHypocenterOpacity: {
+        label: '推定した震源の円と印の濃さ',
+        description: '緊急地震速報の円の濃さを 100% として、推定した震源の円と印をどれだけ濃く描くかを選びます。',
+      },
+    },
     diag: {
       noStorage: 'この端末では記録を保存できません。プライベートモードでは保存できないことがあります',
       nothingToExport: '書き出せる記録がありません',
@@ -2581,6 +2599,13 @@ export const ja = {
     kyoshinOtherPlace: '別の地点で揺れを検知',
     kyoshinReonset: '同じ場所で再び揺れを検知',
     kyoshinMax: (label: string) => `最大リアルタイム震度 ${label}`,
+    /**
+     * 揺れ検知から推定した震源の通知（開発者タブのベータ。端末の中の通知だけで、中継のプッシュ通知は送らない ——
+     * 2026-12-25 ユーザー回答「端末の中の通知だけにする」。文面は同日「「推定震源、〇〇」でどう？」「深さを添える (Recommended)」）
+     */
+    kyoshinHypocenterTitle: '推定震源（ベータ）',
+    /** `name` は震央地名（引けなければ null）、`km` は 10 km 刻みに丸めた深さ */
+    kyoshinHypocenterBody: (name: string | null, km: number) => (name ? `${name}・深さ約${km}km` : `深さ約${km}km`),
     /** 区域名・観測点名を並べる区切り */
     nameSeparator: '、',
     tsunamiLifted: (areas: string) => `解除：${areas}`,

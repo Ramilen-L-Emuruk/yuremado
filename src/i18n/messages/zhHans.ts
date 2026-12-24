@@ -426,6 +426,7 @@ export const zhHans: Messages = {
       detailOpen: '判定明细',
       detailClose: '收起判定明细',
       region: (index, name, tier) => `地区 ${index}${name ? `·${name}` : ''}（${tier}）`,
+      hypocenter: (name, km) => (name ? `推测震源：${name}，深度约${km}km` : `推测震源：深度约${km}km`),
       intensityNote: '※与日本气象厅发布的烈度计算方法不同，不能简单比较。',
     },
     evidence: {
@@ -888,6 +889,7 @@ export const zhHans: Messages = {
       test: '测试功能',
       replay: '测试时刻设置',
       knet: '导入地震波形数据',
+      beta: '测试版功能',
       diag: '诊断日志',
     },
     common: {
@@ -1991,6 +1993,16 @@ button: '临时解说测试',
       noWaveform: '无波形（请重新导入）',
       deleteFailed: '删除失败（此设备可能无法使用保存功能）',
     },
+    beta: {
+      kyoshinHypocenter: {
+        label: '根据检测到的晃动推测震源（测试版）',
+        description: '开启后，对于未发布紧急地震警报的晃动，根据检测到晃动的观测点开始晃动的时刻推测震源，仅在满足可信度条件时以淡色标记和圆圈显示在地图上。推测结果并非日本气象厅发布。',
+      },
+      kyoshinHypocenterOpacity: {
+        label: '推测震源的圆圈与标记浓度',
+        description: '以紧急地震警报的圆圈为 100%，选择推测震源的圆圈与标记绘制的浓淡。',
+      },
+    },
     diag: {
       noStorage: '此设备无法保存记录。在隐私模式下可能无法保存',
       nothingToExport: '没有可导出的记录',
@@ -2264,6 +2276,8 @@ button: '临时解说测试',
     kyoshinOtherPlace: '在其他地点检测到摇晃',
     kyoshinReonset: '在同一地点再次检测到摇晃',
     kyoshinMax: (label) => `最大实时烈度 ${label}`,
+    kyoshinHypocenterTitle: '推测震源（测试版）',
+    kyoshinHypocenterBody: (name, km) => (name ? `${name}，深度约${km}km` : `深度约${km}km`),
     nameSeparator: '、',
     tsunamiLifted: (areas) => `解除：${areas}`,
     tsunamiMoreAreas: (names, n) => `${names} 另有 ${n} 个区域`,

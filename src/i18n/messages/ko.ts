@@ -436,6 +436,7 @@ export const ko: Messages = {
       detailOpen: '판정 내역',
       detailClose: '판정 내역 닫기',
       region: (index, name, tier) => `지역 ${index}${name ? `·${name}` : ''}(${tier})`,
+      hypocenter: (name, km) => (name ? `추정 진원: ${name}, 깊이 약 ${km}km` : `추정 진원: 깊이 약 ${km}km`),
       intensityNote: '※기상청이 발표하는 진도와는 계산 방법이 달라 단순히 비교할 수 없습니다.',
     },
     evidence: {
@@ -898,6 +899,7 @@ export const ko: Messages = {
       test: '테스트 기능',
       replay: '테스트 시각 설정',
       knet: '지진 파형 데이터 가져오기',
+      beta: '베타 기능',
       diag: '진단 로그',
     },
     common: {
@@ -2001,6 +2003,16 @@ export const ko: Messages = {
       noWaveform: '파형 없음(다시 불러오세요)',
       deleteFailed: '삭제하지 못했습니다(이 기기에서는 저장 기능을 쓸 수 없을 수 있습니다)',
     },
+    beta: {
+      kyoshinHypocenter: {
+        label: '감지된 흔들림으로 진원 추정(베타)',
+        description: '켜면 긴급 지진 속보가 나오지 않은 흔들림에 대해, 감지한 관측점이 흔들리기 시작한 시각으로 진원을 추정하고, 확실성 조건을 만족할 때만 지도에 옅은 표시와 원으로 보여 줍니다. 추정은 일본 기상청의 발표가 아닙니다.',
+      },
+      kyoshinHypocenterOpacity: {
+        label: '추정 진원의 원과 표시 농도',
+        description: '긴급 지진 속보의 원을 100%로 하여, 추정 진원의 원과 표시를 얼마나 진하게 그릴지 고릅니다.',
+      },
+    },
     diag: {
       noStorage: '이 기기에서는 기록을 저장할 수 없습니다. 시크릿 모드에서는 저장되지 않을 수 있습니다',
       nothingToExport: '내보낼 기록이 없습니다',
@@ -2274,6 +2286,8 @@ export const ko: Messages = {
     kyoshinOtherPlace: '다른 지점에서 흔들림 감지',
     kyoshinReonset: '같은 장소에서 다시 흔들림 감지',
     kyoshinMax: (label) => `최대 실시간 진도 ${label}`,
+    kyoshinHypocenterTitle: '추정 진원(베타)',
+    kyoshinHypocenterBody: (name, km) => (name ? `${name}, 깊이 약 ${km}km` : `깊이 약 ${km}km`),
     nameSeparator: ', ',
     tsunamiLifted: (areas) => `해제: ${areas}`,
     tsunamiMoreAreas: (names, n) => `${names} 외 ${n}개 구역`,

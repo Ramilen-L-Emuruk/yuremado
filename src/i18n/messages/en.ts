@@ -430,6 +430,7 @@ export const en: Messages = {
       detailOpen: 'How it was judged',
       detailClose: 'Hide details',
       region: (index, name, tier) => `Region ${index}${name ? ` · ${name}` : ''} (${tier})`,
+      hypocenter: (name, km) => (name ? `Estimated hypocenter: ${name}, depth about ${km} km` : `Estimated hypocenter: depth about ${km} km`),
       intensityNote: '* Calculated differently from the seismic intensity JMA announces, so the two cannot be compared directly.',
     },
     evidence: {
@@ -891,6 +892,7 @@ export const en: Messages = {
       test: 'Test functions',
       replay: 'Test time settings',
       knet: 'Import seismic waveform data',
+      beta: 'Beta features',
       diag: 'Diagnostic logs',
     },
     common: {
@@ -1994,6 +1996,16 @@ export const en: Messages = {
       noWaveform: 'No waveforms (please import again)',
       deleteFailed: 'Could not delete (storage may not be available on this device)',
     },
+    beta: {
+      kyoshinHypocenter: {
+        label: 'Estimate the hypocenter from detected shaking (beta)',
+        description: 'When on, for shaking without an Earthquake Early Warning, the app estimates the hypocenter from when each detecting station started shaking, and shows it on the map as a faint marker and circles only when it meets the confidence conditions. The estimate is not issued by the Japan Meteorological Agency.',
+      },
+      kyoshinHypocenterOpacity: {
+        label: 'Opacity of the estimated hypocenter circles and marker',
+        description: 'Sets how strongly the estimated hypocenter circles and marker are drawn, with the Earthquake Early Warning circles as 100%.',
+      },
+    },
     diag: {
       noStorage: 'Records cannot be saved on this device. They may not be saved in private browsing mode',
       nothingToExport: 'There are no records to export',
@@ -2271,6 +2283,8 @@ export const en: Messages = {
     kyoshinOtherPlace: 'Shaking detected at another location',
     kyoshinReonset: 'Shaking detected again at the same location',
     kyoshinMax: (label) => `Max real-time intensity ${label}`,
+    kyoshinHypocenterTitle: 'Estimated hypocenter (beta)',
+    kyoshinHypocenterBody: (name, km) => (name ? `${name}, depth about ${km} km` : `Depth about ${km} km`),
     nameSeparator: ', ',
     tsunamiLifted: (areas) => `Lifted: ${areas}`,
     tsunamiMoreAreas: (names, n) => `${names} and ${n} more ${EN_PLURAL.select(n) === 'one' ? 'area' : 'areas'}`,

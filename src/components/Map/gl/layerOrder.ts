@@ -58,8 +58,12 @@ export const MAP_LAYER_ORDER = [
   'active-faults',
   // 津波海岸線（旧 z270）。プレート境界線・活断層線より前面だが、予報円・観測点よりは背面。
   'tsunami-lines',
+  // 揺れ検知から推定した震源の円（開発者タブのベータ）。速報の予報円より背面 —— 両方あるときは速報が主役
+  'pswave-estimate',
   // EEW 予報円（旧 z280）。海岸線より前面、観測点・ラベルよりは背面。
   'pswave',
+  // 揺れ検知から推定した震源の印（中抜きの輪）。円の中心に置くので円より前面
+  'kyoshin-hypocenter',
   // 区域中心の震度・階級ラベル（旧 HTML Marker・常に最前面だった）。観測点と同じ前面グループに置く。
   'quake-region-label',
   'quake-lpgm-region-label',

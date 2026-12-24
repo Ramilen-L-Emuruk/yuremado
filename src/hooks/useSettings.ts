@@ -176,7 +176,17 @@ export interface AppSettings extends QuakeListSettings {
    * ライブには効かない（2026-12-19 ユーザー選択「端末に保存する切り替え (Recommended)」）
    */
   replayImportedKyoshinOnly: boolean
-  ttsEnabled: boolean              // 読み上げる（声は ttsVoice）
+  /**
+   * 揺れ検知の束から震源を推定し、緊急地震速報の出ていない揺れの印と円を出す（開発者タブのベータ。2026-12-24 ユーザー原文
+   * 「これは開発者タブにオンオフの設定置いて置きたい。betaってことで。デフォルトはオフ」。推定は `utils/kyoshinHypocenterTracker.ts`）
+   */
+  kyoshinHypocenterBeta: boolean
+  /**
+   * 推定した震源の円と印の濃さ（0.1〜1。速報の円を 1 とした割合）。2026-12-25 ユーザー原文「うすさ調整できるようにしてほしいかも。」。
+   * 既定の 0.5 は案
+   */
+  kyoshinHypocenterOpacity: number
+  ttsEnabled: boolean            // 読み上げる（声は ttsVoice）
   /**
    * 読み上げの声。`system` は端末の声（Web Speech API）。`voicevox` でも VOICEVOX に繋がらない報は端末の声で読む
    * （2026-11-08 ユーザー選択「声を 2 択＋自動で落とす (Recommended)」。初期値は同日「システムの読み上げ (Recommended)」）
@@ -435,6 +445,8 @@ export const DEFAULTS: AppSettings = {
   dmdataKeyReentryNotice: false,
   dmdataTestDelivery: false,
   replayImportedKyoshinOnly: false,
+  kyoshinHypocenterBeta: false,
+  kyoshinHypocenterOpacity: 0.5,
   ttsEnabled: false,
   ttsVoice: 'system',
   ttsQuietEnabled: false,
@@ -756,6 +768,8 @@ export function sanitize(partial: Partial<AppSettings>): AppSettings {
     dmdataKeyReentryNotice: ensureBool(partial.dmdataKeyReentryNotice, DEFAULTS.dmdataKeyReentryNotice),
     dmdataTestDelivery: ensureBool(partial.dmdataTestDelivery, DEFAULTS.dmdataTestDelivery),
     replayImportedKyoshinOnly: ensureBool(partial.replayImportedKyoshinOnly, DEFAULTS.replayImportedKyoshinOnly),
+    kyoshinHypocenterBeta: ensureBool(partial.kyoshinHypocenterBeta, DEFAULTS.kyoshinHypocenterBeta),
+    kyoshinHypocenterOpacity: clampNumber(partial.kyoshinHypocenterOpacity, 0.1, 1, DEFAULTS.kyoshinHypocenterOpacity),
     ttsEnabled: ensureBool(partial.ttsEnabled, DEFAULTS.ttsEnabled),
     ttsVoice: ensureOneOf(partial.ttsVoice, TTS_VOICES, DEFAULTS.ttsVoice),
     ttsQuietEnabled: ensureBool(partial.ttsQuietEnabled, DEFAULTS.ttsQuietEnabled),

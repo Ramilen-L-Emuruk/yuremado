@@ -324,6 +324,7 @@ export const zhHansSpeech: SpeechWords = {
   kyoshin: {
     detected: (name) => (name ? `${name}检测到摇晃。` : '检测到摇晃。'),
     otherRegion: (name) => (name ? `${name}也检测到摇晃。` : '在其他地点也检测到摇晃。'),
+    hypocenter: (name, km) => (name ? `推测震源，${name}，深度约${km}公里。` : `推测震源，深度约${km}公里。`),
   },
   internationalTsunami: {
     label: INTERNATIONAL_TSUNAMI,

@@ -426,6 +426,7 @@ export const zhHant: Messages = {
       detailOpen: '判定明細',
       detailClose: '收起判定明細',
       region: (index, name, tier) => `地區 ${index}${name ? `·${name}` : ''}（${tier}）`,
+      hypocenter: (name, km) => (name ? `推測震源：${name}，深度約${km}km` : `推測震源：深度約${km}km`),
       intensityNote: '※與日本氣象局發表的震度計算方法不同，無法單純比較。',
     },
     evidence: {
@@ -888,6 +889,7 @@ export const zhHant: Messages = {
       test: '測試功能',
       replay: '測試時刻設定',
       knet: '匯入地震波形資料',
+      beta: '測試版功能',
       diag: '診斷紀錄',
     },
     common: {
@@ -1991,6 +1993,16 @@ export const zhHant: Messages = {
       noWaveform: '無波形（請重新匯入）',
       deleteFailed: '刪除失敗（此裝置可能無法使用儲存功能）',
     },
+    beta: {
+      kyoshinHypocenter: {
+        label: '根據偵測到的搖晃推測震源（測試版）',
+        description: '開啟後，對於未發布緊急地震警報的搖晃，根據偵測到搖晃的觀測點開始搖晃的時刻推測震源，僅在符合可信度條件時以淡色標記與圓圈顯示於地圖上。推測結果並非日本氣象廳發布。',
+      },
+      kyoshinHypocenterOpacity: {
+        label: '推測震源的圓圈與標記濃度',
+        description: '以緊急地震警報的圓圈為 100%，選擇推測震源的圓圈與標記繪製的濃淡。',
+      },
+    },
     diag: {
       noStorage: '此裝置無法儲存紀錄。在私密瀏覽模式下可能無法儲存',
       nothingToExport: '沒有可匯出的紀錄',
@@ -2264,6 +2276,8 @@ export const zhHant: Messages = {
     kyoshinOtherPlace: '在其他地點偵測到搖晃',
     kyoshinReonset: '在同一地點再次偵測到搖晃',
     kyoshinMax: (label) => `最大即時震度 ${label}`,
+    kyoshinHypocenterTitle: '推測震源（測試版）',
+    kyoshinHypocenterBody: (name, km) => (name ? `${name}，深度約${km}km` : `深度約${km}km`),
     nameSeparator: '、',
     tsunamiLifted: (areas) => `解除：${areas}`,
     tsunamiMoreAreas: (names, n) => `${names} 另有 ${n} 個區域`,

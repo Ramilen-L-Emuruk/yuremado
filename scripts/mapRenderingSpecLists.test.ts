@@ -286,6 +286,13 @@ function customLayerIdsFromImplementation(files: SourceFile[]): string[] {
         continue
       }
       if (!ts.isPropertyAssignment(id)) throw new Error(`${at}: \`id\` の書き方が想定外（${ts.SyntaxKind[id.kind]}）`)
+      // 1 つの部品が 2 つのレイヤーを名乗る形（`id: estimate ? ESTIMATE_LYR : EEW_LYR`）は、両方の枝を数える
+      const init = unwrapExpression(id.initializer)
+      if (ts.isConditionalExpression(init)) {
+        ids.add(stringValueOf(owner, init.whenTrue, `${at} の \`id\`（真の枝）`))
+        ids.add(stringValueOf(owner, init.whenFalse, `${at} の \`id\`（偽の枝）`))
+        continue
+      }
       ids.add(stringValueOf(owner, id.initializer, `${at} の \`id\``))
     }
   }
