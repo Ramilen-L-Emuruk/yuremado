@@ -56,6 +56,7 @@ function renderTab(detections: EnsembleDetection[], points: DetectedPoint[]) {
       eews={[]}
       swaveArrival={null}
       kyoshinV2Detections={detections}
+      kyoshinHypocenters={[]}
       kyoshinDetectedPoints={points}
       visible
     />,

@@ -19,6 +19,12 @@ import { ja } from '../../i18n/messages/ja'
 import { fakeEnsembleDetection } from '../../test-utils/ensembleDetection'
 import type { DetectedPoint } from '../../utils/kyoshinDetectionView'
 import type { EEWAlert } from '../../types/earthquake'
+import type { HypocenterEstimate } from '../../utils/kyoshinHypocenterTracker'
+
+// 震央地名の表は取りに行かせない（読み終えないまま＝地名なしの形で見る。取り終えた後の描き直しが act の外で起きないように）
+vi.mock('../../utils/epicenterRegionLoader', () => ({
+  loadEpicenterRegionLookup: () => new Promise(() => {}),
+}))
 
 const ENSEMBLE_EVIDENCE_FOOTNOTE = ja.realtime.evidence.footnote
 
@@ -40,12 +46,13 @@ function fakeEvent(
 
 const P = (key: string, index: number): DetectedPoint => ({ key, lat: 35, lng: 139, index })
 
-function tabElement(detections: EnsembleDetection[], points: DetectedPoint[], visible: boolean) {
+function tabElement(detections: EnsembleDetection[], points: DetectedPoint[], visible: boolean, hypocenters: HypocenterEstimate[] = []) {
   return createElement(RealtimeTab, {
     eewNoForecastSettledKeys: new Set<string>(),
     eews: [],
     swaveArrival: null,
     kyoshinV2Detections: detections,
+    kyoshinHypocenters: hypocenters,
     kyoshinDetectedPoints: points,
     visible,
   })
@@ -62,6 +69,25 @@ function renderTab(detections: EnsembleDetection[], points: DetectedPoint[], vis
       r.rerender(tabElement(detections, nextPoints, nextVisible)),
   }
 }
+
+// 2026-12-25 ユーザー回答「「推定震源、〇〇」でどう？」「深さを添える (Recommended)」。震央地名の表はこのテストでは読み終えないので地名なしの形
+describe('推定した震源の行（開発者タブのベータ）', () => {
+  const hypo = (detectionId: string): HypocenterEstimate => ({
+    detectionId, lat: 35, lng: 139, depthKm: 16, originMs: 0, stations: 8, rmsSec: 0.3, uncSec: 1, estimatedAtMs: 1000,
+  })
+  it('正: カードの束の推定が出ていれば 1 行添える', () => {
+    render(tabElement([fakeEvent({ id: 'evt-1', confidence: 'confirmed' })], [P('a', 7)], true, [hypo('evt-1')]))
+    expect(screen.getByText('推定震源・深さ約20km')).toBeTruthy()
+  })
+  it('対照: 推定が無ければ行を出さない', () => {
+    render(tabElement([fakeEvent({ id: 'evt-1', confidence: 'confirmed' })], [P('a', 7)], true, []))
+    expect(screen.queryByText(/推定震源/)).toBeNull()
+  })
+  it('安全弁: 別の束の推定は出さない（カードに無い束の推定が残っていても混ぜない）', () => {
+    render(tabElement([fakeEvent({ id: 'evt-1', confidence: 'confirmed' })], [P('a', 7)], true, [hypo('evt-9')]))
+    expect(screen.queryByText(/推定震源/)).toBeNull()
+  })
+})
 
 describe('検知カードは渡された点列をそのまま集計する', () => {
   const confirmed = [fakeEvent({ id: 'evt-1', confidence: 'confirmed' })]
@@ -495,6 +521,7 @@ function renderEEW(eew: EEWAlert, settledKeys: ReadonlySet<string> = new Set<str
     eews: [eew],
     swaveArrival: null,
     kyoshinV2Detections: [],
+    kyoshinHypocenters: [],
     kyoshinDetectedPoints: [],
     visible: true,
   }))

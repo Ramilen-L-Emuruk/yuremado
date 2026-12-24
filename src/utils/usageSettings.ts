@@ -190,6 +190,8 @@ export const USAGE_TOP_LEVEL_SPECS = {
   tsunamiTitleTemporary: bool('behavior', '津波タイトル表示を一定時間に制限', false),
   idleRevertSec: num('behavior', '自動復帰までの時間（秒）', 0, 3600, 30),
   replayImportedKyoshinOnly: bool('behavior', '再生の揺れを読み込んだ波形だけで出す', false),
+  kyoshinHypocenterBeta: bool('behavior', '揺れの検知から震源を推定する（ベータ）', false),
+  kyoshinHypocenterOpacity: num('behavior', '推定した震源の円と印の濃さ（ベータ）', 0.1, 1, 0.5),
   actionChecklistEnabled: bool('actionChecklist', '行動チェックリスト', true),
   actionChecklistMinScale: choice('actionChecklist', '行動チェックリストを出す最低震度', INTENSITY_SCALES, 45),
   periodicReloadHours: num('behavior', '定期自動リロード（時間・0 は切）', 0, 168, 1),

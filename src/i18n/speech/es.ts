@@ -381,6 +381,7 @@ export const esSpeech: SpeechWords = {
   kyoshin: {
     detected: (name) => (name ? `Movimiento detectado: ${name}.` : 'Movimiento detectado.'),
     otherRegion: (name) => (name ? `También se detectó movimiento: ${name}.` : 'También se detectó movimiento en otro lugar.'),
+    hypocenter: (name, km) => (name ? `Hipocentro estimado: ${name}, profundidad de unos ${kilometers(km)}.` : `Hipocentro estimado: profundidad de unos ${kilometers(km)}.`),
   },
   internationalTsunami: {
     label: INTERNATIONAL_TSUNAMI,

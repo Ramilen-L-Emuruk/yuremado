@@ -430,6 +430,7 @@ export const es: Messages = {
       detailOpen: 'Cómo se evaluó',
       detailClose: 'Ocultar detalles',
       region: (index, name, tier) => `Región ${index}${name ? ` · ${name}` : ''} (${tier})`,
+      hypocenter: (name, km) => (name ? `Hipocentro estimado: ${name}, profundidad de unos ${km} km` : `Hipocentro estimado: profundidad de unos ${km} km`),
       intensityNote: '* Se calcula de forma distinta a la intensidad sísmica que anuncia la JMA; ambas no se pueden comparar directamente.',
     },
     evidence: {
@@ -891,6 +892,7 @@ export const es: Messages = {
       test: 'Funciones de prueba',
       replay: 'Hora de prueba',
       knet: 'Importar formas de onda sísmicas',
+      beta: 'Funciones beta',
       diag: 'Registros de diagnóstico',
     },
     common: {
@@ -1994,6 +1996,16 @@ export const es: Messages = {
       noWaveform: 'Sin formas de onda (vuelva a importar el archivo)',
       deleteFailed: 'No se pudo borrar (puede que este dispositivo no permita guardar datos)',
     },
+    beta: {
+      kyoshinHypocenter: {
+        label: 'Estimar el hipocentro a partir del temblor detectado (beta)',
+        description: 'Si se activa, para los temblores sin Alerta Temprana de Terremoto, la app estima el hipocentro a partir del momento en que empezó a temblar cada estación que lo detectó, y lo muestra en el mapa con una marca y círculos tenues solo cuando cumple las condiciones de fiabilidad. La estimación no la emite la Agencia Meteorológica de Japón.',
+      },
+      kyoshinHypocenterOpacity: {
+        label: 'Opacidad de los círculos y la marca del hipocentro estimado',
+        description: 'Elige con qué intensidad se dibujan los círculos y la marca del hipocentro estimado, tomando como 100 % los círculos de la Alerta Temprana de Terremoto.',
+      },
+    },
     diag: {
       noStorage: 'Este dispositivo no puede guardar registros. En el modo privado puede que no se guarden',
       nothingToExport: 'No hay registros para exportar',
@@ -2272,6 +2284,8 @@ export const es: Messages = {
     kyoshinOtherPlace: 'Movimiento detectado en otro lugar',
     kyoshinReonset: 'Movimiento detectado de nuevo en el mismo lugar',
     kyoshinMax: (label) => `Intensidad máx. en tiempo real ${label}`,
+    kyoshinHypocenterTitle: 'Hipocentro estimado (beta)',
+    kyoshinHypocenterBody: (name, km) => (name ? `${name}, profundidad de unos ${km} km` : `Profundidad de unos ${km} km`),
     nameSeparator: ', ',
     tsunamiLifted: (areas) => `Desactivación: ${areas}`,
     tsunamiMoreAreas: (names, n) => `${names} y ${n} ${ES_PLURAL.select(n) === 'one' ? 'área más' : 'áreas más'}`,

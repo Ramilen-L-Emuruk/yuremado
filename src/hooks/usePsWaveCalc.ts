@@ -6,6 +6,7 @@ import { hasDepth } from '../utils/formatters'
 import { hasKnownEpicenter } from '../utils/geo'
 import { reachRadiusKm } from '../utils/travelTime'
 import { isProvisionalHypocenter } from '../utils/eew'
+import type { HypocenterEstimate } from '../utils/kyoshinHypocenterTracker'
 
 const UPDATE_INTERVAL_MS = 100
 
@@ -75,6 +76,32 @@ export function computeEewCircle(eew: EEWAlert, now: number): PsWaveCircle | nul
     depth,
     magnitude: hypocenter.magnitude,
   }
+}
+
+/**
+ * 揺れ検知から推定した震源（開発者タブのベータ。`utils/kyoshinHypocenterTracker.ts`）の、時刻 `now` の P波・S波の地表到達円。
+ * 速報の円と同じ走時表で、`eventId` は束の id。M は持たないので NaN（揺れの続く長さの後端のぼかしは描かない）。
+ * 発生時刻がまだ来ていない推定は除く。
+ *
+ * **React の state にしない。** 地図のレイヤー（`PsWaveGL` の `liveCircles`）が描くたびに呼ぶ。速報の円のように 100ms ごとに
+ * state へ入れると、推定が出ている間ずっと App 全体が 10 回/秒描き直される（推定は揺れ検知の束が出るたびに出うる）
+ */
+export function estimatedPsWaveAt(estimates: readonly HypocenterEstimate[], now: number): PsWaveCircle[] {
+  const circles: PsWaveCircle[] = []
+  for (const e of estimates) {
+    const t = (now - e.originMs) / 1000
+    if (!(t >= 0)) continue
+    circles.push({
+      eventId: e.detectionId,
+      lat: e.lat,
+      lng: e.lng,
+      pRadius: reachRadiusKm('P', t, e.depthKm),
+      sRadius: reachRadiusKm('S', t, e.depthKm),
+      depth: e.depthKm,
+      magnitude: NaN,
+    })
+  }
+  return circles
 }
 
 /**

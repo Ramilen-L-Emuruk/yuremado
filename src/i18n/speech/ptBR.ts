@@ -383,6 +383,7 @@ export const ptBRSpeech: SpeechWords = {
   kyoshin: {
     detected: (name) => (name ? `Tremor detectado: ${name}.` : 'Tremor detectado.'),
     otherRegion: (name) => (name ? `Tremor também detectado: ${name}.` : 'Tremor também detectado em outro local.'),
+    hypocenter: (name, km) => (name ? `Hipocentro estimado: ${name}, profundidade de cerca de ${kilometers(km)}.` : `Hipocentro estimado: profundidade de cerca de ${kilometers(km)}.`),
   },
   internationalTsunami: {
     label: INTERNATIONAL_TSUNAMI,

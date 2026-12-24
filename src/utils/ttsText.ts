@@ -1,5 +1,6 @@
 import type { LiveEvent, EEWAlert, JMAQuake, JMATsunami, JMANankai, JMANankaiCommentary, JMAKohatsu, JMAEarthquakeCount, JMAQuakeNotice, JMALpgm, JMAInternationalTsunami, IntensityScale, TsunamiGrade, TsunamiArea, EarthquakePoint, DomesticTsunami, DomesticTsunamiCode, TsunamiObservation, TsunamiSourceEarthquake, Hypocenter, QuakeRetractedReport, ForeignTsunamiCode } from '../types/earthquake'
 import type { KyoshinDetectionPhrase } from './kyoshinRegionName'
+import type { KyoshinHypocenterPhrase } from './kyoshinHypocenterAnnounce'
 import { eewNoForecastReason, canPresentLpgmClass, statesEewLpgmClassZero, type EewMaxScaleInfo } from './eew'
 import { tsunamiMaxGrade, groupAreasForCardDisplay, sortAreasForCardDisplay, hasForecastHeight, compareObservedHeightDesc, overSuffixedHeight, parseTsunamiHeight, evacuationActionLine, expiryNeedsDate, GRADES_IN_CARD_ORDER, TSUNAMI_GRADE_LIFTED, TSUNAMI_ALL_LIFTED_SENTENCE, type TsunamiAreaGradeChange, type TideReportChange } from './tsunami'
 import { SENTENCE_END, SENTENCE_END_RE } from './ttsPunctuation'
@@ -4655,6 +4656,16 @@ export function createSpeechText(w: SpeechWords, place: PlaceNameLookup, locale:
   }
 
   /**
+   * 揺れ検知から推定した震源の読み上げ文（開発者タブのベータ。「推定震源、熊本県熊本地方、深さ約10キロメートル。」）。
+   * `regionName` は日本語の震央地名（`utils/kyoshinHypocenterAnnounce.ts` の `estimatePlaceName`）で、地震情報の震央名と同じく
+   * `epicenterToSay` で声にする名前へ引く（句割り・読みの辞書も同じものが当たる）。引けなければ null（地名を言わない）
+   */
+  function kyoshinHypocenterText(phrase: KyoshinHypocenterPhrase): string {
+    const name = phrase.regionName === null ? null : epicenterToSay(phrase.regionName)
+    return w.kyoshin.hypocenter(name, phrase.depthKm)
+  }
+
+  /**
    * 国際津波関連情報（WEPA60）の読み上げ文。初報は名乗り（`common.issued`）、続報（題名の番号が 2 以上）は「更新されました」
    * （`common.updated`）で始め、本文を続ける（2026-11-06 ユーザー選択「震源つきで評価まで読む (Recommended)」）。
    *
@@ -5333,7 +5344,7 @@ export function createSpeechText(w: SpeechWords, place: PlaceNameLookup, locale:
     WARNING_LEVEL_SPEAK_MAX_POINTS, selectWarningLevelToSpeak, tsunamiWarningLevelToSegments, tsunamiWarningLevelToText,
     nankaiToText, nankaiCommentaryToText, earthquakeCountToText, quakeNoticeToText, kohatsuToText, lpgmToText,
     estimatedIntensityToText, warnUnmatchedBoilerplate, telegramTextToSpeak,
-    INFO_NAME, reportNameToSay, kyoshinDetectionText, internationalTsunamiToText,
+    INFO_NAME, reportNameToSay, kyoshinDetectionText, kyoshinHypocenterText, internationalTsunamiToText,
   }
 }
 

@@ -243,7 +243,7 @@ async function outputOf(type: string, ev: unknown, orig: unknown = ev): Promise<
   if (type === 'VXSE43' || type === 'VXSE45') {
     const e = ev as EEWAlert
     const dom = await renderText(
-      <RealtimeTab eewNoForecastSettledKeys={new Set()} eews={[e]} swaveArrival={null} kyoshinV2Detections={[]}
+      <RealtimeTab eewNoForecastSettledKeys={new Set()} eews={[e]} swaveArrival={null} kyoshinV2Detections={[]} kyoshinHypocenters={[]}
         kyoshinDetectedPoints={[]} visible />,
     )
     return [dom, safe(() => eewAlertToText(e, 'warning')), safe(() => eewAlertToText(e, 'forecast')),

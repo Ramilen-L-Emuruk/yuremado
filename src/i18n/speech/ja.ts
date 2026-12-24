@@ -565,6 +565,12 @@ export const jaSpeech = {
      * （同日「埋める・取れない時は「別の地点でも」 (Recommended)」）
      */
     otherRegion: (name: string | null) => (name ? `${name}でも揺れを検知。` : '別の地点でも揺れを検知。'),
+    /**
+     * 揺れ検知から推定した震源（開発者タブのベータ。2026-12-25 ユーザー回答「「推定震源、〇〇」でどう？」「深さを添える (Recommended)」、
+     * 同日「読み上げも約でいい。なんでおよそに言い換えた？」「震央地名にする (Recommended)」）。深さの読みは地震情報の `depthOf` と同じ「キロメートル」。
+     * `name` は声にする震央地名（引けなければ null で地名を言わない）、`km` は 10 km 刻みに丸めた深さ
+     */
+    hypocenter: (name: string | null, km: number) => (name ? `推定震源、${name}、深さ約${km}キロメートル。` : `推定震源、深さ約${km}キロメートル。`),
   },
   internationalTsunami: {
     /** 情報の名前（名乗りは `common.issued`・`common.updated` で組む） */

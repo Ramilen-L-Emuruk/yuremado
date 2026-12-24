@@ -41,6 +41,14 @@ import { EewRegionFillGL } from './EewRegionFillGL'
 import { EewLpgmRegionFillGL } from './EewLpgmRegionFillGL'
 import { EewEpicentersGL } from './EewEpicentersGL'
 import { PsWaveGL } from './PsWaveGL'
+import { KyoshinHypocenterGL } from './KyoshinHypocenterGL'
+import type { PsWaveCircle } from '../../services/kyoshin'
+import type { HypocenterEstimate } from '../../utils/kyoshinHypocenterTracker'
+import { estimatedPsWaveAt } from '../../hooks/usePsWaveCalc'
+
+/** 推定した震源が無いときの既定値。描画の部品が毎回の描き直しで中身を入れ直さないよう、同じ配列を使う */
+const NO_HYPOCENTERS: HypocenterEstimate[] = []
+const NO_CIRCLES: PsWaveCircle[] = []
 import {
   QuakeFitGL,
   FitJapanOnEnterGL,
@@ -127,6 +135,8 @@ export function JapanMapGL({
   eews = [],
   eewLpgmEventId = null,
   kyoshinPsWave = [],
+  kyoshinHypocenters = NO_HYPOCENTERS,
+  kyoshinHypocenterOpacity = 0.5,
   focusObsName = null,
   focusTarget = null,
   heatPoints,
@@ -290,6 +300,11 @@ export function JapanMapGL({
   // **海岸線と同じく、解除されていない津波を全部見る**（`useTsunamiLayerData` の `tsunamiLines`）。1 件目だけにすると、
   // 線は出ているのに震源の×が欠ける津波ができる。同じ地震（震源名と時刻が同じ）は 1 度だけ。
   // 結べた地震カードがあれば、その上段の値で描く（津波カードの原因地震の行・読み上げと同じ値。→ `distinctShownTsunamiSources`）。
+  // 推定した震源の円は、レイヤーが描くたびに時刻から作る（`estimatedPsWaveAt` の注記）。推定が無ければ null で、レイヤーごと載せない
+  const hypocenterCircles = useMemo(
+    () => (kyoshinHypocenters.length > 0 ? () => estimatedPsWaveAt(kyoshinHypocenters, serverNow()) : null),
+    [kyoshinHypocenters],
+  )
   const tsunamiSources = useMemo(() => {
     const out: TsunamiSourceEarthquake[] = distinctShownTsunamiSources(tsunamis, tsunamiSourceQuakes)
     return out.length > 0 ? out : NO_TSUNAMI_SOURCES
@@ -888,7 +903,15 @@ export function JapanMapGL({
             visible={mode === 'kyoshin' && eewLpgmRegionAggregates.length > 0}
           />
           {/* EEW 予報円（S波塗り／P波外周）。全モードで表示し、リアルタイム震度モード以外は半透明（震源×印と同じ扱い）。 */}
-          <PsWaveGL psWave={kyoshinPsWave} fullOpacity={mode === 'kyoshin'} />
+          <PsWaveGL psWave={kyoshinPsWave} fullOpacity={mode === 'kyoshin'} variant="eew" opacityScale={1} liveCircles={null} />
+          {/* 揺れ検知から推定した震源（開発者タブのベータ）。速報の円より薄く、印は点滅しない中抜きの輪。
+              推定がある間だけ載せる（ベータを切っている端末にレイヤーを増やさない） */}
+          {hypocenterCircles && (
+            <>
+              <PsWaveGL psWave={NO_CIRCLES} fullOpacity={mode === 'kyoshin'} variant="estimate" opacityScale={kyoshinHypocenterOpacity} liveCircles={hypocenterCircles} />
+              <KyoshinHypocenterGL points={kyoshinHypocenters} iconScale={iconScale} fullOpacity={mode === 'kyoshin'} opacity={kyoshinHypocenterOpacity} />
+            </>
+          )}
           {/* EEW 震源（×印・点滅）。全モードで表示し、リアルタイム震度モード以外は半透明。 */}
           {eewEpicenters.length > 0 && (
             <EewEpicentersGL epicenters={eewEpicenters} iconScale={iconScale} fullOpacity={mode === 'kyoshin'} />

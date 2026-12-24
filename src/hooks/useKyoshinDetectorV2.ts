@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { createHypocenterClient, type HypocenterClient, type HypoWorkerLike } from '../utils/kyoshinHypocenterClient'
+import type { HypocenterEstimate } from '../utils/kyoshinHypocenterTracker'
 import { useLazyRef } from './useLazyRef'
 import type { SiteCoords } from '../services/kyoshin'
 import { siteKey } from '../utils/kyoshinSiteKeys'
@@ -157,6 +159,20 @@ export interface KyoshinDetectorV2Result {
   stalled: boolean
 }
 
+/**
+ * フックが返すもの。検知の結果に、束ごとの推定震源（開発者タブのベータを入れたときだけ。`utils/kyoshinHypocenterTracker.ts`）を添える。
+ * 推定は別の Worker から遅れて届くので、いまの `detections` に残っている束のぶんだけを残す
+ */
+export type KyoshinDetectorV2Output = KyoshinDetectorV2Result & { hypocenters: HypocenterEstimate[] }
+
+/** 推定が無いときのいつも同じ空の並び（受け取る側の描き直しを起こさない） */
+const NO_HYPOCENTERS: HypocenterEstimate[] = []
+
+/** 推定の並びが同じかを見る鍵（束と、その解を出したフレームの時刻） */
+function hypocenterSignature(list: readonly HypocenterEstimate[]): string {
+  return list.map(h => `${h.detectionId}@${h.estimatedAtMs}`).join('|')
+}
+
 const EMPTY: KyoshinDetectorV2Result = {
   detections: [],
   recentOnsetKeys: new Set<string>(),
@@ -309,6 +325,7 @@ const EMPTY_KEYS: ReadonlySet<string> = new Set<string>()
  *   待たせる。詳細は `utils/kyoshinWarmup`
  * @param backfill リプレイで全滅した区間の取り直し（`useKyoshinRealtime.backfill`。#986）。始まったら助走と同じく
  *   通常フレームを待たせ、届いたら穴のフレームを先に食わせる。無ければ `null`
+ * @param hypocenterEnabled 束ごとに震源を推定するか（開発者タブのベータ `kyoshinHypocenterBeta`）。偽の間は Worker も立てない
  */
 export function useKyoshinDetectorV2(
   sites: SiteCoords,
@@ -320,7 +337,8 @@ export function useKyoshinDetectorV2(
   supplyKey: string,
   warmup: KyoshinWarmup | null,
   backfill: KyoshinBackfill | null,
-): KyoshinDetectorV2Result {
+  hypocenterEnabled: boolean,
+): KyoshinDetectorV2Output {
   // `useRef(loadInitialFloor())` と書いてはいけない——**引数式は毎レンダー評価される**ため、
   // 1Hz の再レンダーのたびに localStorage の読み取りが走り、結果は捨てられる（理由と実測値は `useLazyRef`）。
   const floorRef = useLazyRef(loadInitialFloor)
@@ -337,6 +355,9 @@ export function useKyoshinDetectorV2(
   // （`useRef(createLogThrottle(...))` と書くと毎レンダーで捨てるだけのクロージャを作る）。
   const pairMismatchLogRef = useRef<((emit: () => void) => void) | null>(null)
   const [result, setResult] = useState<KyoshinDetectorV2Result>(EMPTY)
+  /** 震源の推定の Worker の代理（ベータを入れている間だけ）と、最後に届いた推定 */
+  const hypoRef = useRef<HypocenterClient | null>(null)
+  const [hypocenters, setHypocenters] = useState<HypocenterEstimate[]>(NO_HYPOCENTERS)
   /**
    * 助走を待っているか。
    *
@@ -457,6 +478,8 @@ export function useKyoshinDetectorV2(
             if (k >= ms - ONSET_KEEP_MS) break
             byMs.delete(k)
           }
+          // 震源の推定へは助走・取り直しの秒も渡す（揺れ始めと平常の値を拾うのに要る。出すかは推定の側が silent で決める）
+          hypoRef.current?.push(ms, values, sitesKey, resultSites as [number, number][], detections, silent)
           // 助走・取り直し・待たせていた秒の結果は画面へ出さない（`ShadowFrame.silent`）
           if (silent) { publishDiag(); return }
           const floors = floorsRef.current
@@ -761,5 +784,44 @@ export function useKyoshinDetectorV2(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataTime, enabled, warmup, backfill])
 
-  return result
+  useEffect(() => {
+    if (!hypocenterEnabled) return
+    const client = createHypocenterClient({
+      createWorker: () => {
+        if (typeof Worker === 'undefined') throw new Error('この環境では Web Worker を使えません')
+        return new Worker(new URL('../workers/kyoshinHypocenter.worker.ts', import.meta.url), { type: 'module' }) as unknown as HypoWorkerLike
+      },
+      onEstimates: (_ms, estimates) => {
+        // Worker は毎秒、中身が同じでも新しい配列を返す。同じ推定なら state を変えない（App 全体の描き直しを増やさない）
+        setHypocenters(prev => (hypocenterSignature(prev) === hypocenterSignature(estimates) ? prev : estimates.length === 0 ? NO_HYPOCENTERS : estimates))
+        ;(window as unknown as Record<string, unknown>).__kyoshinHypocenter = { estimates }
+      },
+    })
+    hypoRef.current = client
+    return () => {
+      client.dispose()
+      hypoRef.current = null
+      setHypocenters(NO_HYPOCENTERS)
+      ;(window as unknown as Record<string, unknown>).__kyoshinHypocenter = { estimates: [] }
+    }
+  }, [hypocenterEnabled])
+
+  // 時間軸が変わった（リプレイの開始・停止でデータ時刻が空になった）ら、前の時間軸の推定を捨てる。束の id は
+  // 時間軸ごとに振り直されるので、残すと新しい束が同じ id を名乗った瞬間に前の推定を出してしまう
+  // （新しい時間軸の推定は、助走が済んで最初の秒が届くまで来ない）
+  useEffect(() => {
+    if (result.dataTime !== '') return
+    hypoRef.current?.reset()
+    setHypocenters(NO_HYPOCENTERS)
+    ;(window as unknown as Record<string, unknown>).__kyoshinHypocenter = { estimates: [] }
+  }, [result.dataTime])
+
+  // 推定は遅れて届くので、いまの束に残っているものだけを出す（時間軸が変わって束が消えたら一緒に消す）
+  const liveHypocenters = useMemo(() => {
+    if (hypocenters.length === 0) return NO_HYPOCENTERS
+    const ids = new Set(result.detections.map(d => d.id))
+    const live = hypocenters.filter(h => ids.has(h.detectionId))
+    return live.length === hypocenters.length ? hypocenters : live.length === 0 ? NO_HYPOCENTERS : live
+  }, [hypocenters, result.detections])
+  return useMemo(() => ({ ...result, hypocenters: liveHypocenters }), [result, liveHypocenters])
 }

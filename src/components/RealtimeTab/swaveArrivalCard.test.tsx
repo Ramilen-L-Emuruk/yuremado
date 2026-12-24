@@ -35,7 +35,7 @@ const noForecastRow = (key: string, name: string, km: number) =>
 function renderCard(rows: SWaveArrivalRow[], source: SWaveArrival['source'] = 'telegram') {
   const arrival: SWaveArrival = { source, areaName: source === 'own' ? null : '石川県能登', rows }
   return render(
-    <RealtimeTab eewNoForecastSettledKeys={new Set()} eews={[]} swaveArrival={arrival} kyoshinV2Detections={[]} kyoshinDetectedPoints={[]} visible />,
+    <RealtimeTab eewNoForecastSettledKeys={new Set()} eews={[]} swaveArrival={arrival} kyoshinV2Detections={[]} kyoshinHypocenters={[]} kyoshinDetectedPoints={[]} visible />,
   )
 }
 
@@ -133,7 +133,7 @@ describe('主要動の到達カード: 置き場所', () => {
       severity: 'Warning', cancelled: false, forecastMaxScale: 50,
     } as EEWAlert
     render(
-      <RealtimeTab eewNoForecastSettledKeys={new Set()} eews={[eew]} swaveArrival={arrival} kyoshinV2Detections={[]} kyoshinDetectedPoints={[]} visible />,
+      <RealtimeTab eewNoForecastSettledKeys={new Set()} eews={[eew]} swaveArrival={arrival} kyoshinV2Detections={[]} kyoshinHypocenters={[]} kyoshinDetectedPoints={[]} visible />,
     )
     const countdown = screen.getByText('主要動')
     const eewHeading = screen.getByText('能登半島沖')
@@ -150,7 +150,7 @@ describe('主要動の到達カード: 置き場所', () => {
       severity: 'Warning', cancelled: false, forecastMaxScale: 50,
     } as EEWAlert
     render(
-      <RealtimeTab eewNoForecastSettledKeys={new Set()} eews={[eew]} swaveArrival={arrival} kyoshinV2Detections={[]} kyoshinDetectedPoints={[]} visible />,
+      <RealtimeTab eewNoForecastSettledKeys={new Set()} eews={[eew]} swaveArrival={arrival} kyoshinV2Detections={[]} kyoshinHypocenters={[]} kyoshinDetectedPoints={[]} visible />,
     )
     const card = screen.getByText('能登半島沖').closest<HTMLElement>('.bg-card.rounded-md.overflow-hidden.relative')
     expect(card?.style.scrollMarginBottom).toBe('var(--rt-sticky-bottom, 0px)')

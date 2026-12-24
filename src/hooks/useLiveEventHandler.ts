@@ -46,6 +46,7 @@ import { replayTelegramFacts } from '../utils/replayTelegramRef'
 import { rollbackSpokenEntry } from '../utils/rollbackSpoken'
 import { internationalTsunamiTarget } from '../utils/internationalTsunami'
 import type { KyoshinDetectionPhrase } from '../utils/kyoshinRegionName'
+import type { KyoshinHypocenterPhrase } from '../utils/kyoshinHypocenterAnnounce'
 // 読み上げの文を組む関数は、画面の言語の組（`speechTextFor`）から引く（下の `sp`）。ここで直に読むのは言語に依らないものだけ
 import { selectObservationUpdatesToSpeak, selectArrivalsToSpeak, selectMissingToSpeak, selectWarningLevelToSpeak, applyTsunamiSpokenRefs, createQuakeSpokenState, applySpokenRefs, selectMaxHeightTimeUpdatesToSpeak, selectFirstWaveUpdatesToSpeak, speechTextFor, JA_SPEECH_TEXT, type SpeechText, type TtsSpeechOptions, type QuakeSpokenState, type TsunamiQuakeSpoken } from '../utils/ttsText'
 import { type EewSpeakingCardFollow } from './useEewSpeakingCard'
@@ -311,6 +312,11 @@ type SpeechTopic =
    */
   | `kyoshinDetect:${number}`
   /**
+   * 揺れ検知から推定した震源（開発者タブのベータ。電文ではない）。揺れ検知と同じ層で、**1 回ごとに別の主題にする**
+   * （鍵は読み上げの通し番号）。揺れ検知とも別の推定とも内容が重ならないので、相互譲り（`isMutualYieldTopic`）で順に読む。
+   */
+  | `kyoshinHypocenter:${number}`
+  /**
    * 推計震度分布図。**地震ごとに分ける**（鍵は `estimatedIntensityTopicKey`）。
    *
    * 種別で 1 つにしていた頃は、別の地震の分布図が続くと、先の地震の読み上げが「同じ話題の新しい報」
@@ -409,6 +415,8 @@ function isMutualYieldTopic(topic: SpeechTopic): boolean {
     || topic.startsWith('estimatedIntensity:')
     // 揺れ検知（`kyoshinDetect:*`）は 1 回ごとに主題を分けたので接頭辞で見る。理由は `SpeechTopic` の注記
     || topic.startsWith('kyoshinDetect:')
+    // 推定した震源（`kyoshinHypocenter:*`）も 1 回ごとに主題を分けた。揺れ検知と同じ層で、互いに切らずに順を待つ
+    || topic.startsWith('kyoshinHypocenter:')
     // 国際津波関連情報（`internationalTsunami:*`）も地震ごとに分けた。地震情報・津波の読み上げを切らずに順を待つ
     || topic.startsWith('internationalTsunami:')
 }
@@ -6970,5 +6978,24 @@ export function useLiveEventHandler(deps: LiveEventHandlerDeps) {
     )
   }
 
-  return { handleLiveEvent, resetTracking, restorePreWindowTracking, restoreStartupEews, obsUpdateStatus, areaGradeChangedKeys, tsunamiValueMarks: tsunamiValueMarksState, focusedDistrict, eewNoForecastSettledKeys, speakKyoshinDetection }
+  /** 推定した震源の読み上げの通し番号（主題 `kyoshinHypocenter:<番号>` を 1 回ごとに分けるため）。 */
+  const kyoshinHypocenterSpeechSeqRef = useRef(0)
+  /**
+   * 揺れ検知から推定した震源を読み上げる（「推定震源、熊本県熊本地方、深さ約10キロメートル。」。開発者タブのベータ）。
+   * 揺れ検知と同じ層（`SPEECH_PRIORITY.kyoshinDetect`）で読み、呼ぶのは `useKyoshinHypocenterAlerts`。
+   * `delayMs` は予約までの間（揺れ検知の「〇〇で揺れを検知。」より後に読むため、呼ぶ側が決める）。`dropBeforeSpeaking` は
+   * 声に出す直前に呼び、真なら捨てる（緊急地震速報が出たら読まない —— 地図の推定も速報が出ている間は出さない）。
+   */
+  const speakKyoshinHypocenter = (phrase: KyoshinHypocenterPhrase, delayMs: number, dropBeforeSpeaking: () => boolean): void => {
+    if (!settings.ttsEnabled) {
+      log.debug(`[kyoshin] 読み上げ（VOICEVOX）が無効のため推定した震源を読まない（区域 ${phrase.regionName ?? 'なし'}・深さ ${phrase.depthKm}km）`)
+      return
+    }
+    speakNonEEWDelayed(
+      spoken(st => st.kyoshinHypocenterText(phrase)), SPEECH_PRIORITY.kyoshinDetect, delayMs, `kyoshinHypocenter:${++kyoshinHypocenterSpeechSeqRef.current}`,
+      undefined, undefined, undefined, undefined, undefined, undefined, dropBeforeSpeaking,
+    )
+  }
+
+  return { handleLiveEvent, resetTracking, restorePreWindowTracking, restoreStartupEews, obsUpdateStatus, areaGradeChangedKeys, tsunamiValueMarks: tsunamiValueMarksState, focusedDistrict, eewNoForecastSettledKeys, speakKyoshinDetection, speakKyoshinHypocenter }
 }

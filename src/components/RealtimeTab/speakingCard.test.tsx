@@ -55,7 +55,7 @@ const renderTab = (eews: EEWAlert[], speakingEewKey?: string | null) =>
       eewNoForecastSettledKeys={new Set()}
       eews={eews}
       swaveArrival={null}
-      kyoshinV2Detections={[]}
+      kyoshinV2Detections={[]} kyoshinHypocenters={[]}
       kyoshinDetectedPoints={[]}
       visible
       speakingEewKey={speakingEewKey}
