@@ -1,6 +1,7 @@
 import type { CustomRenderMethodInput } from 'maplibre-gl'
 import { log } from '../../../utils/logger'
 import { profileSpan } from '../../../utils/frameProfiler'
+import { whenIdle } from './whenIdle'
 
 // MapLibre の投影シェーダーを取り込んだ WebGL プログラムを、投影ごとに用意して使い回す。
 //
@@ -73,6 +74,8 @@ export interface ProjectionProgramSpec<K extends string> {
 export interface ProjectionProgramCache<K extends string> {
   /** いまの投影に合うプログラムを返す。用意できなければ null。 */
   get(gl: WebGL2RenderingContext, args: CustomRenderMethodInput): ProjectionProgram<K> | null
+  /** 描画に使う投影が分かった時点で、空き時間に同じプログラムを用意する。 */
+  warm(gl: WebGL2RenderingContext, args: CustomRenderMethodInput, canWarm?: () => boolean): void
   /**
    * 抱えているプログラムをすべて解放する。
    *
@@ -112,6 +115,7 @@ export function createProjectionProgramCache<K extends string>(
   spec: ProjectionProgramSpec<K>,
 ): ProjectionProgramCache<K> {
   const byVariant = new Map<string, ProjectionProgram<K> | null>()
+  const warming = new Map<string, () => void>()
 
   // 実際に組み立てる側。**通るのは投影ごとに一度だけ**だが、通る瞬間は描画フレームの中で、
   // しかも globe → Mercator の切り替え（寄る移動の途中）に重なる。コンパイルとリンクが
@@ -158,15 +162,34 @@ export function createProjectionProgramCache<K extends string>(
     return built
   }
 
+  const get: ProjectionProgramCache<K>['get'] = (gl, args) => {
+    const { variantName } = args.shaderData
+    warming.get(variantName)?.()
+    warming.delete(variantName)
+    const cached = byVariant.get(variantName)
+    if (cached !== undefined) return cached
+    return profileSpan('gl:program-compile', () => build(gl, args), `${spec.label}:${variantName}`)
+  }
+
   return {
-    get(gl, args) {
+    get,
+    warm(gl, args, canWarm) {
       const { variantName } = args.shaderData
-      const cached = byVariant.get(variantName)
-      if (cached !== undefined) return cached
-      return profileSpan('gl:program-compile', () => build(gl, args), `${spec.label}:${variantName}`)
+      if (byVariant.has(variantName) || warming.has(variantName)) return
+      warming.set(variantName, whenIdle(() => {
+        warming.delete(variantName)
+        if (gl.isContextLost() || canWarm?.() === false) return
+        try {
+          get(gl, args)
+        } catch (error) {
+          log.warn(`[${spec.label}] シェーダーの先行準備に失敗しました`, error)
+        }
+      }))
     },
 
     dispose(gl) {
+      for (const cancel of warming.values()) cancel()
+      warming.clear()
       for (const p of byVariant.values()) if (p) gl.deleteProgram(p.program)
       byVariant.clear()
     },

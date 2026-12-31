@@ -248,6 +248,7 @@ export function useImportedWaves(params: {
   useEffect(() => {
     if (settledEmpty && eventId !== null) log.warn(`[imported-wave] ${eventId} の下部の波形に出せる観測点が無いので、公開観測点の段のままにする`)
   }, [settledEmpty, eventId])
-  const visible = enabled && lingering && stations.length > 0
+  // 余韻の state 更新を待つと、第一報へのカメラ移動が波形欄の無い寸法で始まる。
+  const visible = enabled && (shaking || lingering) && stations.length > 0
   return { active: enabled && hasSaved && !settledEmpty, visible, stations, readWave }
 }

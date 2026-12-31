@@ -749,6 +749,33 @@ describe('EEW の初期フレーミング', () => {
     expect(refs.focusedEewIdRef.current).toBe(NOTO.issue!.eventId)
   })
 
+  it.each([true, false])('第一報は波形欄の寸法を反映してから一度だけ寄せる（寸法差あり: %s）', (changed) => {
+    const map = createFakeMap()
+    const paneHeight = changed ? PANE_HEIGHT / 2 : PANE_HEIGHT
+    const container = { clientWidth: PANE_WIDTH, clientHeight: paneHeight } as HTMLElement
+    const canvas = { clientWidth: PANE_WIDTH, clientHeight: PANE_HEIGHT }
+    vi.spyOn(map, 'getContainer').mockReturnValue(container)
+    vi.spyOn(map, 'getCanvas').mockReturnValue(canvas as HTMLCanvasElement)
+    map.resize = vi.fn(() => {
+      canvas.clientHeight = paneHeight
+      map.fire('resize')
+      return map
+    })
+    const heightsAtFlight: number[] = []
+    const originalFly = map.flyTo
+    map.flyTo = vi.fn((options, eventData) => {
+      heightsAtFlight.push(canvas.clientHeight)
+      return originalFly(options, eventData)
+    })
+
+    render(eewFrame(map, [NOTO], WEST_POINTS, refsFor([NOTO], 0)))
+    map.fire('resize')
+    act(() => vi.advanceTimersByTime(300))
+
+    expect(map.resize).toHaveBeenCalledTimes(changed ? 1 : 0)
+    expect(heightsAtFlight).toEqual([paneHeight])
+  })
+
   it('震源の位置が判らない EEW を寄り先にしない', () => {
     // Arrange: 強震モニタ（Yahoo）の緊急地震速報は座標の文字列が空だと NaN になる。NaN はどの比較でも
     // false になるため、否定形（`lat <= -200`）の判定では弾けず、そのまま寄り先として渡ると

@@ -199,12 +199,15 @@ interface Props {
    * 円を React の state にすると、出ている間ずっと App 全体が描き直されるため。速報の円は `null`（`psWave` を描く）
    */
   liveCircles: (() => PsWaveCircle[]) | null
+  prewarm?: boolean
 }
 
-export function PsWaveGL({ psWave, fullOpacity, variant, opacityScale, liveCircles }: Props) {
+export function PsWaveGL({ psWave, fullOpacity, variant, opacityScale, liveCircles, prewarm = false }: Props) {
   const liveCirclesRef = useRef(liveCircles)
   liveCirclesRef.current = liveCircles
   const map = useMapGL()
+  const prewarmRef = useRef(prewarm)
+  prewarmRef.current = prewarm
   const LYR = variant === 'estimate' ? ESTIMATE_LYR : EEW_LYR
   const estimate = variant === 'estimate'
   const opacityScaleRef = useRef(opacityScale)
@@ -217,6 +220,7 @@ export function PsWaveGL({ psWave, fullOpacity, variant, opacityScale, liveCircl
 
   useEffect(() => {
     if (!map) return
+    const canWarm = () => prewarmRef.current && !map.isMoving()
 
     // 投影ごとにプログラムを持つ（globe と Mercator を行き来する）。**リンクに失敗したら
     // 描かない**——未リンクのプログラムで `useProgram` すると、直前の別レイヤーのシェーダーが
@@ -295,6 +299,7 @@ ${VERT_BODY}`,
         const gl = gl2 as WebGL2RenderingContext
         const circles = liveCirclesRef.current ? liveCirclesRef.current() : psWaveRef.current
         if (circles.length === 0) {
+          if (canWarm()) cache.warm(gl, args, canWarm)
           // **描くものが無くなったら取り下げる**（§16「隠したら取り下げる」）。予報円は
           // 緊急地震速報が失効すれば消えるので、残すと**平常時にバナーが居座る**
           // ——しかもこのレイヤーはもう何も描かないので、自力で取り下げる機会が他に無い。
@@ -455,7 +460,7 @@ ${VERT_BODY}`,
   // 自動で呼ばれないため、triggerRepaint で明示的に次フレームの描画を予約する）。
   useEffect(() => {
     triggerRef.current?.()
-  }, [psWave, fullOpacity, opacityScale, liveCircles])
+  }, [psWave, fullOpacity, opacityScale, liveCircles, prewarm])
 
   // 描くたびに円を作る形（推定の円）は、広がる円を描き直すために 100ms ごとに頼む（速報の円の state の更新と同じ間隔）
   useEffect(() => {

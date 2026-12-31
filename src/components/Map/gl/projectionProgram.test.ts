@@ -23,6 +23,7 @@ function fakeGl(opts: { linkOk?: (variant: string) => boolean } = {}) {
     FRAGMENT_SHADER: 2,
     COMPILE_STATUS: 3,
     LINK_STATUS: 4,
+    isContextLost: () => false,
     createShader: () => ({}),
     shaderSource: (_s: unknown, src: string) => sources.push(src),
     compileShader: () => {},
@@ -82,6 +83,37 @@ function makeSpec(overrides: Partial<Parameters<typeof createProjectionProgramCa
 
 describe('createProjectionProgramCache', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it.each(['idle', 'drawing', 'removed', 'moving'])('先行準備と描画・破棄・移動が競合しても重複して作らない (%s)', (when) => {
+    vi.useFakeTimers()
+    try {
+      const f = fakeGl()
+      const cache = createProjectionProgramCache(makeSpec())
+      const globe = args('globe')
+      let moving = false
+      const canWarm = () => !moving
+      cache.warm(f.gl, globe, canWarm)
+      cache.warm(f.gl, globe, canWarm)
+      expect(f.programCount).toBe(0)
+      if (when === 'drawing') expect(cache.get(f.gl, globe)).not.toBeNull()
+      if (when === 'removed') cache.dispose(f.gl)
+      if (when === 'moving') moving = true
+      vi.runAllTimers()
+      expect(f.programCount).toBe(when === 'removed' || when === 'moving' ? 0 : 1)
+      if (when === 'moving') {
+        moving = false
+        cache.warm(f.gl, globe, canWarm)
+        vi.runAllTimers()
+        expect(f.programCount).toBe(1)
+      }
+      if (when === 'idle') {
+        expect(cache.get(f.gl, globe)).not.toBeNull()
+        expect(f.programCount).toBe(1)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 
   it('同じ投影では作り直さない（毎フレーム呼ばれる場所なので必須）', () => {
     const f = fakeGl()

@@ -499,6 +499,19 @@ function paneSize(map: maplibregl.Map): { width: number; height: number } {
   }
 }
 
+/**
+ * 波形欄と同時に第一報を出すと、DOM の寸法だけが先に変わる。その場でキャンバスにも
+ * 同じ寸法を適用し、ResizeObserver を待つ間に前の寸法で飛び始めるのを防ぐ。
+ */
+export function syncPaneSizeBeforeFlight(map: maplibregl.Map): void {
+  if (captureSessions.has(map)) return
+  const { clientWidth, clientHeight } = map.getContainer()
+  if (!(clientWidth > 0 && clientHeight > 0)) return
+  const canvas = map.getCanvas()
+  if (canvas.clientWidth === clientWidth && canvas.clientHeight === clientHeight) return
+  map.resize()
+}
+
 /** 地図ペインの寸法で `clampPaddingToPane` を引く。 */
 function panePadding(map: maplibregl.Map, paddingPx: number): number | null {
   const { width, height } = paneSize(map)

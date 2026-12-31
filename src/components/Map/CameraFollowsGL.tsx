@@ -16,6 +16,7 @@ import {
   fitJapan,
   flyToPoint,
   flyToBoundsSnapped,
+  syncPaneSizeBeforeFlight,
   toLngLatBounds,
   boundsForLiveFollow,
   boundsFromPositions,
@@ -884,6 +885,7 @@ export function FitToEEWGL({
       pendingRefitSkipRef.current = null
       // 揺れフォーカスに譲らせる猶予はこれとは別の長さで張る（役割が違う。上記の定数参照）。
       newEewYieldUntilRef.current = Date.now() + SHAKE_FOCUS_YIELD_AFTER_EEW_MS
+      syncPaneSizeBeforeFlight(map)
       if (target.kind === 'bounds') {
         log.debug(`[mapGL] EEW新規 ${EEW_FIRST_FOCUS_LABEL[target.from]}へフィット`)
         flyToBoundsSnapped(map, toLngLatBounds(target.bounds), { padding: 60, durationSec: 0.8 })
