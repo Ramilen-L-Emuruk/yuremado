@@ -153,6 +153,7 @@ export function JapanMapGL({
   shakeFocus = null,
   iconScale = 1,
   recording = false,
+  prewarmReplay = false,
   hypocenterDepthScale = 1,
   catalogCloud = null,
   catalogColorBy = null,
@@ -804,6 +805,7 @@ export function JapanMapGL({
             stale={kyoshinStale ?? NO_STALE}
             iconScale={iconScale}
             visible={mode === 'kyoshin'}
+            prewarm={prewarmReplay}
           />
           <KyoshinPointsGL sites={kyoshinSites} indices={kyoshinIndices} stale={kyoshinStale} iconScale={iconScale} visible={mode === 'kyoshin'} />
           <KyoshinDetectedPointsGL
@@ -903,7 +905,7 @@ export function JapanMapGL({
             visible={mode === 'kyoshin' && eewLpgmRegionAggregates.length > 0}
           />
           {/* EEW 予報円（S波塗り／P波外周）。全モードで表示し、リアルタイム震度モード以外は半透明（震源×印と同じ扱い）。 */}
-          <PsWaveGL psWave={kyoshinPsWave} fullOpacity={mode === 'kyoshin'} variant="eew" opacityScale={1} liveCircles={null} />
+          <PsWaveGL psWave={kyoshinPsWave} fullOpacity={mode === 'kyoshin'} variant="eew" opacityScale={1} liveCircles={null} prewarm={prewarmReplay} />
           {/* 揺れ検知から推定した震源（開発者タブのベータ）。速報の円より薄く、印は点滅しない中抜きの輪。
               推定がある間だけ載せる（ベータを切っている端末にレイヤーを増やさない） */}
           {hypocenterCircles && (
@@ -913,8 +915,8 @@ export function JapanMapGL({
             </>
           )}
           {/* EEW 震源（×印・点滅）。全モードで表示し、リアルタイム震度モード以外は半透明。 */}
-          {eewEpicenters.length > 0 && (
-            <EewEpicentersGL epicenters={eewEpicenters} iconScale={iconScale} fullOpacity={mode === 'kyoshin'} />
+          {(recording || eewEpicenters.length > 0) && (
+            <EewEpicentersGL epicenters={eewEpicenters} iconScale={iconScale} fullOpacity={mode === 'kyoshin'} prewarm={prewarmReplay} />
           )}
           {/* 津波海岸線: 発報中は全モードで最前面付近に描画・点滅する。GeoJSON source を持つため
               常時マウントし visible だけ切り替える（発表/全解除で 0↔非0 になるたびの

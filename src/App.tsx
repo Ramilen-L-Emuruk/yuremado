@@ -3669,6 +3669,7 @@ export function App() {
                 estimatedIntensity={mapEstimatedIntensity}
                 iconScale={settings.mapIconScale}
                 recording={settings.recordingMode}
+                prewarmReplay={settings.recordingMode && replayTimeOffset !== null}
                 hypocenterDepthScale={settings.hypocenterDepthScale}
                 showBathymetry={settings.showBathymetry}
                 showActiveFaults={settings.showActiveFaults}

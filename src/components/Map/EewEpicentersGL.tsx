@@ -143,6 +143,7 @@ export function buildEpicenterPoints(
 }
 
 interface Props {
+  prewarm?: boolean
   epicenters: EewEpicenter[]
   iconScale: number
   /** リアルタイム震度モードのとき不透明、それ以外は半透明（0.4）。 */
@@ -207,8 +208,10 @@ export function buildPopupHtml(ep: EewEpicenter, m: Messages, place: PlaceNameLo
   )
 }
 
-export function EewEpicentersGL({ epicenters, iconScale, fullOpacity }: Props) {
+export function EewEpicentersGL({ epicenters, iconScale, fullOpacity, prewarm = false }: Props) {
   const map = useMapGL()
+  const prewarmRef = useRef(prewarm)
+  prewarmRef.current = prewarm
   const layerRef = useRef<DepthPointLayer | null>(null)
   // 点の添字から震源 id を引く表。レイヤー登録は map の寿命で 1 回だけなので、クロージャに
   // 古い値を閉じ込めないよう ref を経由する。
@@ -222,7 +225,7 @@ export function EewEpicentersGL({ epicenters, iconScale, fullOpacity }: Props) {
 
   useEffect(() => {
     if (!map) return
-    const layer = createDepthPointLayer(LYR, map, LABEL)
+    const layer = createDepthPointLayer(LYR, map, LABEL, () => prewarmRef.current && !map.isMoving())
     layerRef.current = layer
 
     const add = () => {
@@ -231,6 +234,13 @@ export function EewEpicentersGL({ epicenters, iconScale, fullOpacity }: Props) {
         // 載せられたら不調の記録を消す（前回の失敗を引きずらない）。
         clearRenderFailure(LYR, 'draw')
       } catch (err) {
+        // 録画モードを有効にした時点で復元後のスタイルがまだ準備中なら、追加だけを待ち直す。
+        // isStyleLoaded() はタイルの取得中も false なので、追加を拒まれたときに限って待つ。
+        if (err instanceof Error && err.message === 'Style is not done loading.') {
+          map.off('style.load', add)
+          map.once('style.load', add)
+          return
+        }
         log.error('[EewEpicentersGL] カスタムレイヤーを足せなかった', err)
         // **ここも画面へ出す。** 載せられなければ `render()` が一度も呼ばれず、
         // 描画側の検出（シェーダーの可否）には永久に到達しない。
@@ -314,6 +324,10 @@ export function EewEpicentersGL({ epicenters, iconScale, fullOpacity }: Props) {
     // 走って `layerRef.current` が null のまま素通りし、**後からレイヤーができても点が入らない**。
     // 続報が来れば自己回復するが、最終報しか無ければ震源が永久に描かれない。
   }, [map, epicenters, iconScale, fullOpacity])
+
+  useEffect(() => {
+    if (prewarm) map?.triggerRepaint()
+  }, [map, prewarm])
 
   return null
 }

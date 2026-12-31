@@ -136,6 +136,7 @@ export function makeSubThresholdLayer(
   positions: Float32Array,
   n: number,
   initialIconScale: number,
+  canPrewarm?: () => boolean,
 ): SubThresholdLayer {
   if (n > MAX_UINT16_POINTS) {
     console.warn(
@@ -318,7 +319,10 @@ ${POINT_VS_BODY}`,
       tex = gl.createTexture()
     },
     render: guardRender(LYR, LABEL, (gl: WebGL2RenderingContext, args: maplibregl.CustomRenderMethodInput) => {
-      if (!visible) return
+      if (!visible) {
+        if (canPrewarm?.()) pointCache.warm(gl, args, canPrewarm)
+        return
+      }
       // **GL の状態を触る前に取ること。** 下のリサイズ処理は自前の FBO を bind したまま進み、
       // 本描画先へ戻すのは関数末尾の復元処理。その手前で抜けると、以後 MapLibre が発行する描画が
       // このレイヤーのオフスクリーンテクスチャへ流れ込み、**画面が更新されなくなる**。

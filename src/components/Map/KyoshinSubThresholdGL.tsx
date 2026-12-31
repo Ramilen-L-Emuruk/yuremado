@@ -40,10 +40,13 @@ interface Props {
    * （レベル配列自体は裏で更新し続け、表示に戻った瞬間に1回だけ repaint する）。
    */
   visible: boolean
+  prewarm?: boolean
 }
 
-export function KyoshinSubThresholdGL({ sites, indices, stale, iconScale, visible }: Props) {
+export function KyoshinSubThresholdGL({ sites, indices, stale, iconScale, visible, prewarm = false }: Props) {
   const map = useMapGL()
+  const prewarmRef = useRef(prewarm)
+  prewarmRef.current = prewarm
   const layerRef = useRef<SubThresholdLayer | null>(null)
   // restore 直後に「マウント時点の値」ではなく現在の props を復元するため ref で保持する。
   const iconScaleRef = useRef(iconScale)
@@ -69,7 +72,7 @@ export function KyoshinSubThresholdGL({ sites, indices, stale, iconScale, visibl
     const makeAndAdd = (): SubThresholdLayer | null => {
       // 既存レイヤーが残っていれば無駄な再生成を避ける（PsWaveGL の再追加パターンと対称）。
       if (map.getLayer(SUB_THRESHOLD_LAYER_ID)) return layerRef.current
-      const sub = makeSubThresholdLayer(positions, sites.length, iconScaleRef.current)
+      const sub = makeSubThresholdLayer(positions, sites.length, iconScaleRef.current, () => prewarmRef.current && !map.isMoving())
       try {
         addOrderedLayer(map, sub.layer)
         // 載せられたら前回の失敗の記録を消す（引きずらない）。
@@ -117,6 +120,10 @@ export function KyoshinSubThresholdGL({ sites, indices, stale, iconScale, visibl
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, sites])
+
+  useEffect(() => {
+    if (prewarm) map?.triggerRepaint()
+  }, [map, prewarm])
 
   // 毎秒の震度更新（レベル配列を作り setLevels → triggerRepaint で反映）。
   // レベル配列自体は非表示中も更新し続けるが、triggerRepaint（フルキャンバス再描画）は

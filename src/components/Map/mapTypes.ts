@@ -115,6 +115,8 @@ export interface JapanMapProps {
    * いまの対象は地名ラベルの重なり判定（LabelsGL）。
    */
   recording?: boolean
+  /** 録画モードでリプレイ中に、速報の描画プログラムを先に用意する。 */
+  prewarmReplay?: boolean
   /** 震源の深さをどれだけ強調するか（1 = 実際の深さ）。水平方向は常に実スケール。 */
   hypocenterDepthScale?: number
   /**

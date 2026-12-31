@@ -714,7 +714,7 @@ export interface DepthPointLayer extends CustomLayerInterface {
   pick(x: number, y: number, forClick?: boolean): DepthPickResult
 }
 
-export function createDepthPointLayer(id: MapLayerId, map: MapLibreMap, label: MapLayerName): DepthPointLayer {
+export function createDepthPointLayer(id: MapLayerId, map: MapLibreMap, label: MapLayerName, canPrewarm?: () => boolean): DepthPointLayer {
   // 表示・判定・柄の 3 プログラム。**投影が切り替わると中身が作り直される**ため、
   // ロケーションはフレームごとにキャッシュから引く（gl/projectionProgram.ts）。
   const displayCache = createProjectionProgramCache({
@@ -984,6 +984,19 @@ export function createDepthPointLayer(id: MapLayerId, map: MapLibreMap, label: M
         return
       }
       const gl = gl2 as WebGL2RenderingContext
+      if (canPrewarm && count === 0) {
+        if (canPrewarm()) {
+          displayCache.warm(gl, args, canPrewarm)
+          pickCache.warm(gl, args, canPrewarm)
+        }
+        if (brokenReported) {
+          brokenReported = false
+          warnedDisabled = false
+          clearRenderFailure(id, 'draw')
+        }
+        resolvePendingPickAsMiss()
+        return
+      }
       const display = displayCache.get(gl, args)
       const picker = pickCache.get(gl, args)
       // **資源も揃っているか見る**（docs/spec/map-rendering-spec.md §16「`onAdd` は投げない」）。
