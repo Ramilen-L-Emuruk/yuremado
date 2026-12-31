@@ -1,6 +1,25 @@
 {
   "versions": [
     {
+      "version": "7.5.1",
+      "date": "2026-12-31",
+      "added": [],
+      "fixed": [
+        {
+          "text": "揺れ検知の震度更新音が、画面の表示と合わず繰り返し鳴る不具合を修正",
+          "variant": "both",
+          "translations": {
+            "en": "Fixed an issue where shaking detection update sounds could play repeatedly even when the displayed intensity did not rise",
+            "zh-Hans": "修复晃动检测中显示烈度未上升时，烈度更新音仍反复播放的问题",
+            "zh-Hant": "修正搖晃偵測中顯示震度未上升時，震度更新音仍反覆播放的問題",
+            "ko": "흔들림 감지에서 화면의 진도가 오르지 않아도 진도 갱신음이 반복해서 울리는 문제 수정",
+            "pt-BR": "Corrigido um problema em que o som de atualização da intensidade podia tocar repetidamente mesmo sem aumento na intensidade exibida",
+            "es": "Se corrigió un error por el que el sonido de actualización de la intensidad podía repetirse aunque no aumentara la intensidad mostrada"
+          }
+        }
+      ]
+    },
+    {
       "version": "7.5.0",
       "date": "2026-12-25",
       "added": [
