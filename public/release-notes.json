@@ -1,6 +1,25 @@
 {
   "versions": [
     {
+      "version": "7.5.2",
+      "date": "2026-12-31",
+      "added": [],
+      "fixed": [
+        {
+          "text": "リプレイ中に緊急地震速報が入ったときの地図移動を改善",
+          "variant": "both",
+          "translations": {
+            "en": "Improved map movement when an earthquake early warning arrives during replay",
+            "zh-Hans": "改善回放中收到紧急地震速报时的地图移动效果",
+            "zh-Hant": "改善重播時收到緊急地震速報時的地圖移動效果",
+            "ko": "리플레이 중 긴급지진속보가 들어왔을 때 지도 이동을 개선",
+            "pt-BR": "Melhorada a movimentação do mapa ao receber um alerta antecipado de terremoto durante a reprodução",
+            "es": "Se mejoró el movimiento del mapa al recibir una alerta sísmica temprana durante la reproducción"
+          }
+        }
+      ]
+    },
+    {
       "version": "7.5.1",
       "date": "2026-12-31",
       "added": [],
