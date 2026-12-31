@@ -35,11 +35,14 @@ vi.mock('../utils/notifications', () => ({ showBrowserNotification: vi.fn(), rep
 const NOTO = { lat: 37.5, lng: 137.0, index: 20, peak: { lat: 37.45, lng: 137.15 }, points: [], bundle: testBundle(37.5, 137.0) }
 const FUKUOKA = { lat: 33.6, lng: 130.4, index: 12, peak: { lat: 33.58, lng: 130.35 }, points: [], bundle: testBundle(33.6, 130.4) }
 
+const peakPoint = (index: number) => ({ key: 'peak', lat: 37.45, lng: 137.15, index })
+
 function makeDeps(over: Partial<KyoshinAlertsDeps> = {}): KyoshinAlertsDeps {
   return {
     confirmed: false,
     candidate: false,
-    candidateMaxIndex: 0,
+    updatePeak: null,
+    updateObservedIndex: over.updatePeak?.stale ? -1 : over.updatePeak?.index ?? -1,
     confirmedShocks: [],
     dataTime: '',
     stalled: false,
@@ -71,6 +74,7 @@ describe('useKyoshinAlerts の揺れフォーカス要求', () => {
       initialProps: makeDeps({
         confirmed: true,
         confirmedShocks: [{ ...FUKUOKA, index: 11 }],
+        updatePeak: peakPoint(11),
         onShakeFocus,
       }),
     })
@@ -82,6 +86,7 @@ describe('useKyoshinAlerts の揺れフォーカス要求', () => {
     rerender(makeDeps({
       confirmed: true,
       confirmedShocks: [{ ...FUKUOKA, index: 11 }, { ...NOTO, index: 13 }],
+      updatePeak: peakPoint(13),
       onShakeFocus,
     }))
 
@@ -92,13 +97,56 @@ describe('useKyoshinAlerts の揺れフォーカス要求', () => {
     expect(onShakeFocus).not.toHaveBeenCalledWith({ lat: NOTO.lat, lng: NOTO.lng })
   })
 
+  it('[正] 表示対象から外れた以前の検知点が1秒だけ上がっても鳴らさない', () => {
+    const props = (index: number) => makeDeps({
+      confirmed: true, confirmedShocks: [{ ...NOTO, index }], updatePeak: peakPoint(3),
+    })
+    const { rerender } = renderHook((p: KyoshinAlertsDeps) => useKyoshinAlerts(p), { initialProps: props(3) })
+    rerender(props(7))
+    expect(playKyoshinUpdateSound).not.toHaveBeenCalled()
+  })
+
+  it('[対照] 同じ段へ戻った1秒や欠測の保持値では鳴らず、実測が連続する2秒で1回だけ鳴る', () => {
+    const props = (second: number, index: number, stale = false) => makeDeps({
+      confirmed: true, confirmedShocks: [{ ...NOTO, index }],
+      updatePeak: { ...peakPoint(index), stale },
+      dataTime: new Date(Date.UTC(2026, 11, 31, 3, 17, second)).toISOString(),
+    })
+    const { rerender } = renderHook((p: KyoshinAlertsDeps) => useKyoshinAlerts(p), { initialProps: props(0, 7) })
+    rerender(props(1, 5))
+    rerender(props(2, 7))
+    rerender(props(2, 8)) // 同じ秒の別レンダー。音の段は同じ。
+    rerender(props(3, 7, true))
+    rerender(props(4, 5))
+    rerender(props(5, 7))
+    rerender(props(7, 7))
+    expect(playKyoshinUpdateSound).not.toHaveBeenCalled()
+    // 最大の点は保持値でも、別の実測点が同じ震度1なら2秒目に数える。
+    rerender({ ...props(8, 8, true), updateObservedIndex: 7 })
+    rerender(props(9, 7))
+    expect(playKyoshinUpdateSound).toHaveBeenCalledExactlyOnceWith(8, 1)
+  })
+
+  it('[安全弁] 以前の最高より弱くても、再び強まり続けたら2秒目に鳴らす', () => {
+    const props = (second: number, index: number) => makeDeps({
+      confirmed: true, updatePeak: peakPoint(index),
+      dataTime: new Date(Date.UTC(2026, 11, 31, 3, 17, second)).toISOString(),
+    })
+    const { rerender } = renderHook((p: KyoshinAlertsDeps) => useKyoshinAlerts(p), { initialProps: props(0, 13) })
+    rerender(props(1, 5))
+    rerender(props(2, 7))
+    expect(playKyoshinUpdateSound).not.toHaveBeenCalled()
+    rerender(props(3, 9))
+    expect(playKyoshinUpdateSound).toHaveBeenCalledExactlyOnceWith(9, 1)
+  })
+
   it('[対照] likely 中のレベルアップでは通知しない（音だけ鳴らす）', () => {
     const onShakeFocus = vi.fn()
     const { rerender } = renderHook((p: KyoshinAlertsDeps) => useKyoshinAlerts(p), {
-      initialProps: makeDeps({ candidate: true, candidateMaxIndex: 11, onShakeFocus }),
+      initialProps: makeDeps({ candidate: true, updatePeak: peakPoint(11), onShakeFocus }),
     })
 
-    rerender(makeDeps({ candidate: true, candidateMaxIndex: 13, onShakeFocus }))
+    rerender(makeDeps({ candidate: true, updatePeak: peakPoint(13), onShakeFocus }))
 
     expect(playKyoshinUpdateSound).toHaveBeenCalledTimes(1)
     expect(onShakeFocus).not.toHaveBeenCalled()
@@ -122,7 +170,7 @@ describe('useKyoshinAlerts の揺れフォーカス要求', () => {
     const t0 = new Date('2026-08-23T12:00:00.000Z').getTime()
     const at = (i: number) => new Date(t0 + i * 1000).toISOString()
     const props = (i: number, shocks: typeof NOTO[]) =>
-      makeDeps({ confirmed: true, confirmedShocks: shocks, dataTime: at(i), onShakeFocus })
+      makeDeps({ confirmed: true, confirmedShocks: shocks, updatePeak: peakPoint(shocks[0].index), dataTime: at(i), onShakeFocus })
 
     // 震度4（index 13 → レベル4）で確定し、遠方が登録されて持続する。
     const { rerender } = renderHook((p: KyoshinAlertsDeps) => useKyoshinAlerts(p), {
@@ -167,16 +215,17 @@ describe('useKyoshinAlerts の揺れフォーカス要求', () => {
     const SECOND = { lat: 37.3, lng: 137.0 }
     /** 合図。`atMs` はフレームのデータ時刻（`at(i)` と同じ物差し）。印はイベント ID と時刻から作る */
     const signalAt = (i: number, focus: typeof SECOND | null = SECOND, index: number | null = 5.2) => ({ key: `evt-1@${t0 + i * 1000}`, atMs: t0 + i * 1000, focus, index })
-    const SIGNAL = signalAt(1)
 
-    it('[正] 合図があれば検知音を鳴らし、その点へ寄せる', () => {
+    it('[安全弁] 再通知が待機する1秒目でも、余震の合図があれば検知音を鳴らす', () => {
       const onShakeFocus = vi.fn()
       const setActiveTab = vi.fn()
       const { rerender } = renderHook((p: KyoshinAlertsDeps) => useKyoshinAlerts(p), {
-        initialProps: makeDeps({ confirmed: true, confirmedShocks: [NOTO], dataTime: at(0), onShakeFocus, setActiveTab }),
+        initialProps: makeDeps({ confirmed: true, confirmedShocks: [NOTO], updatePeak: peakPoint(7), dataTime: at(0), onShakeFocus, setActiveTab }),
       })
+      rerender(makeDeps({ confirmed: true, confirmedShocks: [NOTO], updatePeak: peakPoint(5), dataTime: at(1), onShakeFocus, setActiveTab }))
       vi.mocked(playAlertSound).mockClear()
-      rerender(makeDeps({ confirmed: true, confirmedShocks: [NOTO], dataTime: at(1), onShakeFocus, setActiveTab, reonset: SIGNAL }))
+      rerender(makeDeps({ confirmed: true, confirmedShocks: [NOTO], updatePeak: peakPoint(7), dataTime: at(2), onShakeFocus, setActiveTab, reonset: signalAt(2) }))
+      expect(playKyoshinUpdateSound).not.toHaveBeenCalled()
       expect(playAlertSound).toHaveBeenCalledWith('kyoshin')
       expect(onShakeFocus).toHaveBeenLastCalledWith(SECOND)
       expect(setActiveTab).toHaveBeenLastCalledWith('realtime')

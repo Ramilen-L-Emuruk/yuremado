@@ -20,9 +20,9 @@
 //     （2026-10-22 ユーザー選択「震度0 未満も薄くする (Recommended)」で揃えた）。
 //
 // 【判定に入る範囲】保持値は表示の補完だが、`deriveKyoshinView` を通るため音・通知・地域単位発報の入力
-// （`candidateMaxIndex` / `confirmedShocks`）にも入る。**これは意図した設計**。欠測を素通しすると、
+// （`updatePeak` / `confirmedShocks`）にも入る。**これは意図した設計**。欠測を素通しすると、
 // 地域の最大震度を担う観測点が 1 秒欠測した瞬間に「揺れが弱まった」と解釈され、復帰時に
-// 「再エスカレーション」の更新音が誤って鳴る（`useKyoshinAlerts` の `postPeakMinLevel`）。検知エンジンが
+// 「再エスカレーション」の更新音が誤って鳴る（`useKyoshinAlerts` の `lowestSinceUpdateRef`）。検知エンジンが
 // 欠測を「揺れ 0」と扱わないのと同じ理由で、表示側の最大値も欠測で落とさない。
 // 詳細は `docs/spec/kyoshin-detection-spec.md` §8。
 //

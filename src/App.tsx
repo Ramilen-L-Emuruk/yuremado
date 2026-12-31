@@ -2911,7 +2911,7 @@ export function App() {
   // バッジが 1 秒だけ消えて次の秒で戻る明滅になる（実測は utils/kyoshinMissingHold.ts 冒頭）。
   // **検知（上の useKyoshinDetectorV2）には生の kyoshin.indices を渡し続ける**——欠測判定・
   // 慢性ノイズ床の学習を保持値で汚さない。一方で、下の deriveKyoshinView を通す表示状態には保持値を
-  // 使う。そのため音・通知・地域単位発報の入力（candidateMaxIndex / confirmedShocks）も保持値を見る
+  // 使う。そのため音・通知・地域単位発報の入力（updatePeak / confirmedShocks）も保持値を見る
   // ことになるが、これは意図した設計（欠測を素通しすると最大震度を担う点の 1 秒欠測が「揺れが弱まった」
   // と解釈され、復帰時に更新音が誤って鳴る）。範囲の詳細は utils/kyoshinMissingHold.ts 冒頭。
   const kyoshinHeld = useKyoshinMissingHold(kyoshinIndicesGated, kyoshin.dataTime, kyoshin.sitesSiteConfigId)
@@ -3185,7 +3185,8 @@ export function App() {
   const kyoshinAlerts = useKyoshinAlerts({
     confirmed: kyoshinView.confirmed,
     candidate: kyoshinView.candidate,
-    candidateMaxIndex: kyoshinView.candidateMaxIndex,
+    updatePeak: kyoshinView.updatePeak,
+    updateObservedIndex: kyoshinView.updateObservedIndex,
     confirmedShocks: kyoshinView.confirmedShocks,
     dataTime: kyoshin.dataTime,
     // 検知が「止まった」ことによる消失と、揺れが収まったことによる消失を見分けさせる

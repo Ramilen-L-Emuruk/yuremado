@@ -60,11 +60,11 @@ describe('deriveKyoshinView: candidatePeakIndex（共有カードの副見出し
   const keyB = siteKey(35.1, 139.1)
   const likely = [fakeEvent({ id: 'evt-1', confidence: 'likely', memberKeys: [keyA, keyB], maxIntensity: null })]
 
-  it('正: 主候補のメンバーが全員欠測なら -1（呼び名を付けない。音の基準の candidateMaxIndex は 0 のまま）', () => {
+  it('正: 主候補のメンバーが全員欠測なら -1（呼び名を付けず、更新音の点もない）', () => {
     const view = derive(likely, sites, [-1, -1])
     expect(view.candidatePeakIndex).toBe(-1)
     expect(kyoshinDetectionScaleLabel(view.candidatePeakIndex)).toBeNull()
-    expect(view.candidateMaxIndex).toBe(0)
+    expect(view.updatePeak).toBeNull()
   })
 
   it('対照: 値を持つメンバーが震度0未満でも、その値を返す（「0未満」と名乗る）', () => {
@@ -78,7 +78,7 @@ describe('deriveKyoshinView: candidatePeakIndex（共有カードの副見出し
   })
 })
 
-describe('deriveKyoshinView: candidateMaxIndex（likely 中の音レベル追跡の基準値）', () => {
+describe('deriveKyoshinView: updatePeak（likely 中の音の対象）', () => {
   const sites: SiteCoords = [
     [35.0, 139.0],
     [35.1, 139.1],
@@ -88,18 +88,18 @@ describe('deriveKyoshinView: candidateMaxIndex（likely 中の音レベル追跡
   const keyB = siteKey(35.1, 139.1)
   const keyC = siteKey(35.2, 139.2)
 
-  it('likely イベントが無ければ 0', () => {
+  it('検知が無ければ null', () => {
     const view = derive([], sites, [9, 7, 6])
-    expect(view.candidateMaxIndex).toBe(0)
+    expect(view.updatePeak).toBeNull()
   })
 
-  it('主 likely イベントのメンバー観測点の最大インデックスを返す', () => {
+  it('主 likely イベントの表示点の最大インデックスを返す', () => {
     const indices = [9, 11, 6] // keyB=11 が最大だが、keyC はメンバーではないので無視される
     const detections = [
       fakeEvent({ id: 'evt-1', confidence: 'likely', memberKeys: [keyA, keyB], maxIntensity: 2.5 }),
     ]
     const view = derive(detections, sites, indices)
-    expect(view.candidateMaxIndex).toBe(11)
+    expect(view.updatePeak?.index).toBe(11)
   })
 
   it('複数 likely イベントがあれば maxIntensity が最大の主イベント側を採用する', () => {
@@ -109,16 +109,16 @@ describe('deriveKyoshinView: candidateMaxIndex（likely 中の音レベル追跡
       fakeEvent({ id: 'evt-2', confidence: 'likely', memberKeys: [keyC], maxIntensity: 4.0 }),
     ]
     const view = derive(detections, sites, indices)
-    expect(view.candidateMaxIndex).toBe(13) // evt-2 (keyC) 側
+    expect(view.updatePeak?.index).toBe(13) // evt-2 (keyC) 側
   })
 
-  it('confirmed イベントのみのときは candidateMaxIndex は 0（likely が無いため）', () => {
+  it('confirmed イベントの表示点を使う', () => {
     const indices = [9, 11, 6]
     const detections = [
       fakeEvent({ id: 'evt-1', confidence: 'confirmed', memberKeys: [keyA, keyB], maxIntensity: 2.5 }),
     ]
     const view = derive(detections, sites, indices)
-    expect(view.candidateMaxIndex).toBe(0)
+    expect(view.updatePeak?.index).toBe(11)
   })
 })
 
@@ -239,20 +239,20 @@ describe('deriveKyoshinView: 描く点（drawnKeys）と加わった点（member
     expect(view.candidatePoints.map((p) => p.key)).toEqual([keyNear])
   })
 
-  it('[安全弁] 主 likely の最大インデックス（音の段）は描く点から外れた点も含めて見る', () => {
+  it('[安全弁] 主 likely の更新音は描く点から外れた点を除く', () => {
     const view = derive(
       [fakeEvent({ id: 'evt-2', confidence: 'likely', memberKeys: [keyNear, keyFar], drawnKeys: [keyNear], maxIntensity: 0.0 })],
       sites,
       [7, 6, 9],
     )
-    expect(view.candidateMaxIndex).toBe(9)
+    expect(view.updatePeak?.index).toBe(6)
   })
 })
 
 // 欠測ホールド（utils/kyoshinMissingHold.ts）で作った保持値を渡したときの振る舞い。
 // 保持は「表示の補完」だが、地域の最大震度（音・通知・地域単位発報の入力）にも意図的に効かせている。
 // 欠測を素通しすると、最大震度を担う観測点が 1 秒欠測した瞬間に「揺れが弱まった」と解釈され、
-// 復帰時に更新音が誤って鳴る（useKyoshinAlerts の postPeakMinLevel）。
+// 復帰時に更新音が誤って鳴る（useKyoshinAlerts の lowestSinceUpdateRef）。
 describe('deriveKyoshinView: 欠測ホールドの保持値と stale フラグ', () => {
   const holdSites: SiteCoords = [
     [35.0, 139.0],
@@ -291,12 +291,12 @@ describe('deriveKyoshinView: 欠測ホールドの保持値と stale フラグ',
     ])
   })
 
-  it('likely 中の音レベルの基準（candidateMaxIndex）も保持値で落ちない', () => {
+  it('likely 中の音レベルの基準（updatePeak）も保持値で落ちない', () => {
     const likely = fakeEvent({ id: 'evt-2', confidence: 'likely', memberKeys: [hKeyA, hKeyB], maxIntensity: 4.0 })
     const held = deriveKyoshinView([likely], holdSites, [15, 11], [true, false])
-    expect(held.candidateMaxIndex).toBe(15)
+    expect(held.updatePeak?.index).toBe(15)
     const raw = deriveKyoshinView([likely], holdSites, [-1, 11])
-    expect(raw.candidateMaxIndex).toBe(11)
+    expect(raw.updatePeak?.index).toBe(11)
   })
 
   it('stale を渡さない経路では stale=false になる（保持を通さない呼び出し）', () => {
