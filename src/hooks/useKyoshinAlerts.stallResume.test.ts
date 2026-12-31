@@ -42,7 +42,8 @@ function makeDeps(over: Partial<KyoshinAlertsDeps> = {}): KyoshinAlertsDeps {
   return {
     confirmed: false,
     candidate: false,
-    candidateMaxIndex: 0,
+    updatePeak: null,
+    updateObservedIndex: over.updatePeak?.stale ? -1 : over.updatePeak?.index ?? -1,
     confirmedShocks: [],
     dataTime: '',
     stalled: false,

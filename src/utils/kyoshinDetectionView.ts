@@ -38,7 +38,7 @@ export interface KyoshinView {
    * 検知が続いている最中にカメラが勝手に引くことは無い。
    */
   detectedPoints: DetectedPoint[]
-  /** 主 likely イベント（最大震度が最大のもの）の描く点（候補フィット用）。 */
+  /** 主 likely イベント（最大震度が最大のもの）の描く点（候補フィットと候補中の更新音に使う）。 */
   candidatePoints: DetectedPoint[]
   /**
    * confirmed 以外（likely）の全イベントの描く点（検知点マーカー用）。
@@ -49,12 +49,13 @@ export interface KyoshinView {
   unconfirmedPoints: DetectedPoint[]
   /** 主 likely イベントの ID（FitToCandidate の再フィット判定用）。無ければ null。 */
   candidateId: string | null
-  /** 主 likely イベントのメンバー観測点の最大インデックス（likely 中の音レベル追跡に使う）。無ければ0。 */
-  candidateMaxIndex: number
+  /** 更新音の対象。確定中は確定の表示点、それ以外は主 likely の表示点から最大の点を取る。 */
+  updatePeak: DetectedPoint | null
+  /** 保持値を除く表示点の最大。更新音の再通知で、同じ震度の実測が続いたことを確かめる。 */
+  updateObservedIndex: number
   /**
    * 主 likely イベントのメンバーのうち値を持つ点の最大インデックス。値を持つ点が無ければ（全員欠測・likely が無い）-1。
-   * `candidateMaxIndex` は音の段の基準なので 0 から始めるが、こちらは震度の呼び名を付ける側（共有カードの副見出し）が使う
-   * —— 0 は「震度0未満」と名乗るので、欠測を 0 と取り違えない
+   * 共有カードの副見出しに使う。0 は「震度0未満」と名乗るので、欠測を 0 と取り違えない。
    */
   candidatePeakIndex: number
   /**
@@ -72,8 +73,8 @@ export interface ConfirmedShock {
   /** メンバー観測点の最大計測震度インデックス。 */
   index: number
   /**
-   * `index` を記録した観測点そのものの座標。**カメラを寄せる先はこちら**（揺れフォーカス。
-   * `map-rendering-spec.md` §6）。
+   * `index` を記録した観測点そのものの座標。別地点の発報で、読み上げる区域の最大震度の点を
+   * 引けないときの寄り先（`map-rendering-spec.md` §6）。
    *
    * 重心と分けているのが要点。広域に広がったイベントでは重心が最も強く揺れている点から
    * 大きく離れる（2024-01-01 16:08 能登の再生で実測: 石川〜千葉に広がったイベントの重心は
@@ -146,8 +147,7 @@ export function resolveMembers(keys: string[], byKey: Map<string, DetectedPoint>
  * `stale`（欠測ホールドで直前値を保持している点のフラグ）を渡すと、各 `DetectedPoint` に引き継がれる。
  * 描画側はそれを見て半透明で描く（`utils/kyoshinMissingHold.ts`）。
  *
- * 確信度・音の駆動に使う値（confirmed / candidate / candidateMaxIndex / confirmedShocks）は
- * 加わった点すべて（`memberKeys`）で見る。描く点を外しても「検知したかどうか」や音の段は変わらない。
+ * 確信度は検知の段を使う。更新音は描く点、確定開始の通知と地域の照合は加わった点すべてを見る。
  */
 export function deriveKyoshinView(
   detections: readonly EnsembleDetection[],
@@ -162,7 +162,7 @@ export function deriveKyoshinView(
 
   const detectedKeys = new Set<string>()
   // 地図に描く点・カメラの寄せ先は `drawnKeys`（震度0 未満が続いた点を外したもの・空にはならない）から取る。
-  // 地域の代表点（`confirmedShocks`）と主 likely の最大インデックスは、加わった点すべて（`memberKeys`）で見る
+  // 地域の代表点（`confirmedShocks`）は加わった点すべて（`memberKeys`）で見る
   for (const e of confirmedEvents) for (const k of e.drawnKeys) detectedKeys.add(k)
 
   // confirmed 以外（likely）の全イベント。
@@ -183,7 +183,7 @@ export function deriveKyoshinView(
     null,
   )
 
-  // 主 likely イベントのメンバー最大インデックス（likely 中の音レベル追跡の基準値作りに使う）
+  // 主 likely イベントのメンバー最大インデックス（共有カード用）
   let candidatePeakIndex = -1
   if (primaryLikely) {
     for (const k of primaryLikely.memberKeys) {
@@ -191,10 +191,22 @@ export function deriveKyoshinView(
       if (p && p.index > candidatePeakIndex) candidatePeakIndex = p.index
     }
   }
-  const candidateMaxIndex = Math.max(0, candidatePeakIndex)
+  const candidatePoints = primaryLikely ? resolveMembers(primaryLikely.drawnKeys, byKey) : []
+  const detectedPoints = resolveMembers([...detectedKeys], byKey)
+  const updatePoints = confirmedEvents.length > 0 ? detectedPoints : candidatePoints
+  let updatePeak: DetectedPoint | null = null
+  let updateObservedIndex = -1
+  for (const point of updatePoints) {
+    if (point.index < 0) continue
+    if (!point.stale) updateObservedIndex = Math.max(updateObservedIndex, point.index)
+    if (updatePeak === null || point.index > updatePeak.index
+      || (point.index === updatePeak.index && updatePeak.stale && !point.stale)) {
+      updatePeak = point
+    }
+  }
 
   // confirmed 各イベント（地域）の代表点＋メンバー最大インデックス（地域単位発報の入力）と、
-  // その最大を記録した観測点の座標（揺れフォーカスの寄り先）。
+  // その最大を記録した観測点の座標（別地点発報の寄り先を引けないときに使う）。
   const confirmedShocks = confirmedEvents.flatMap<ConfirmedShock>((e) => {
     // 同じ最大値が並んだときは先に現れた観測点を採る（`memberKeys` の並び順＝検知エンジンが
     // メンバーを束ねた順。どちらも「最も強く揺れている点」なので優劣を付ける根拠が無い）。
@@ -234,11 +246,12 @@ export function deriveKyoshinView(
   return {
     confirmed: confirmedEvents.length > 0,
     candidate: likelyEvents.length > 0,
-    detectedPoints: resolveMembers([...detectedKeys], byKey),
-    candidatePoints: primaryLikely ? resolveMembers(primaryLikely.drawnKeys, byKey) : [],
+    detectedPoints,
+    candidatePoints,
     unconfirmedPoints: resolveMembers([...unconfirmedKeys], byKey),
     candidateId: primaryLikely ? primaryLikely.id : null,
-    candidateMaxIndex,
+    updatePeak,
+    updateObservedIndex,
     candidatePeakIndex,
     confirmedShocks,
   }

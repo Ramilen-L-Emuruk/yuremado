@@ -29,10 +29,7 @@ import { notificationAllowed } from '../utils/notificationGate'
 //    likely 中は confirmed 中より控えめな音量で鳴らし、確信度に見合わない大きさで鳴らさないようにする。
 //  - 検知中に離れた別地域が確定（動的距離閾値より遠い）→ 検知音（別地点の地震）
 //  - 各々の終了 → EEW が無ければデフォルトタブへ復帰
-// 音レベルは confirmed 中は confirmedShocks、likely 中は candidateMaxIndex（どちらもイベント自身の
-// メンバー観測点の最大インデックス。カードの最大リアルタイム震度と同じ導出元）で判定する。以前は全観測点の
-// 生インデックスを無条件スキャンしていたため、検知イベントと無関係な1点が閾値を跨ぐだけでカード表示と
-// 食い違う音が鳴ることがあった（2026-08-08 18:47 天草・芦北地方 M3.1 の誤報調査で発覚）。
+// 更新音と揺れフォーカスは、検知カードにも表示する観測点の震度を使う。
 
 /** likely（未確定）中に更新音を鳴らす際の音量倍率。候補音（kyoshinCandidate）が確定音の1/4以下の
  * 音量に抑えてあるのと同じ考え方で、確信度に見合わない大きさで鳴らさないようにする。 */
@@ -817,11 +814,13 @@ export interface KyoshinAlertsDeps {
   confirmed: boolean
   /** likely イベントが1件以上あるか（V3 検知の可能性・早期反応の駆動元） */
   candidate: boolean
-  /** 主 likely イベントのメンバー観測点の最大インデックス（likely 中の音レベル追跡に使う） */
-  candidateMaxIndex: number
+  /** 更新音を決める表示点のうち、最大震度の点 */
+  updatePeak: DetectedPoint | null
+  /** 同じ震度の再通知を確かめる表示点の実測最大（欠測は -1） */
+  updateObservedIndex: number
   /**
    * confirmed 各イベント（地域）の代表点＋最大インデックスと、その最大を記録した観測点
-   * （別地点発報の入力と、揺れフォーカスの寄り先）。
+   * （確定開始の通知・別地点発報の入力）。
    */
   confirmedShocks: ConfirmedShock[]
   /** 現フレームのデータ時刻文字列（毎フレーム更新される別地点発報エフェクトの駆動キー） */
@@ -883,7 +882,7 @@ export interface KyoshinAlertsDeps {
 
 export function useKyoshinAlerts(deps: KyoshinAlertsDeps): { resetForReplay: () => void } {
   const {
-    confirmed, candidate, candidateMaxIndex, confirmedShocks, dataTime, stalled, settings, title,
+    confirmed, candidate, updatePeak, updateObservedIndex, confirmedShocks, dataTime, stalled, settings, title,
     activeEEWsRef, defaultTabRef, setActiveTab, revertToDefaultTab, onShakeFocus, reonset,
     detectedPoints, speakDetection,
   } = deps
@@ -943,33 +942,15 @@ export function useKyoshinAlerts(deps: KyoshinAlertsDeps): { resetForReplay: () 
    * 強く揺れている場所」なので優劣を付ける根拠が無く、原因のイベントを追跡する仕掛けを足すほどの
    * 差ではないと判断している。
    */
-  const focusPointRef = useRef<{ lat: number; lng: number } | null>(null)
-  const peakShock = confirmed
-    ? confirmedShocks.reduce<ConfirmedShock | null>(
-        (best, s) => (best === null || s.index > best.index ? s : best),
-        null,
-      )
-    : null
-  focusPointRef.current = peakShock?.peak ?? null
-
-  /**
-   * 「この 1 点を見せたい」を通知する。座標を省くと上の `focusPointRef` を使い、それが無ければ
-   * 何もしない（likely 中・確定イベントが代表点を持たない場合）。
-   */
-  const requestShakeFocus = useCallback((point?: { lat: number; lng: number }) => {
-    const p = point ?? focusPointRef.current
-    if (!p) return
-    onShakeFocusRef.current({ lat: p.lat, lng: p.lng })
+  const requestShakeFocus = useCallback((point: { lat: number; lng: number }) => {
+    onShakeFocusRef.current({ lat: point.lat, lng: point.lng })
   }, [])
 
-  // confirmed 中はイベント自身のメンバー最大インデックス、likely 中は主候補イベントの最大インデックス。
-  // 非検知時は音を鳴らさないため 0 でよい。confirmed の初期値は -1（欠測）——全地域のメンバーが欠測なら
-  // 通知の呼び名を付けない（0 から始めると計測震度 -3.0 の値があるように「0未満」と名乗る）
-  const effectiveKyoshinMaxIndex = useMemo(() => {
-    if (confirmed) return confirmedShocks.reduce((max, s) => Math.max(max, s.index), -1)
-    if (candidate) return candidateMaxIndex
-    return 0
-  }, [confirmed, confirmedShocks, candidate, candidateMaxIndex])
+  // 開始の通知には、その揺れに加わった点全体の最大震度を使う。更新音の判定とは対象が異なる。
+  const confirmedMaxIndex = useMemo(
+    () => confirmedShocks.reduce((max, shock) => Math.max(max, shock.index), -1),
+    [confirmedShocks],
+  )
 
   // 確定検知の開始/終了: realtime タブ＋タイトル＋通知音＋ブラウザ通知。
   const prevConfirmedRef = useRef(false)
@@ -1025,10 +1006,10 @@ export function useKyoshinAlerts(deps: KyoshinAlertsDeps): { resetForReplay: () 
         }
         if (sound && notificationAllowed(settings, 'detection')) {
           const m = messagesRef.current
-          const label = kyoshinDetectionScaleText(effectiveKyoshinMaxIndex, m.formats) ?? '?'
+          const label = kyoshinDetectionScaleText(confirmedMaxIndex, m.formats) ?? '?'
           // 呼び名は「最大リアルタイム震度」（2026-10-31 ユーザー承認「折り返したりが起きないなら最大リアルタイム震度がいいですね」）。強まったとき・別地点の通知も同じ
           showBrowserNotification(m.alertText.kyoshinDetected, m.alertText.kyoshinMax(label), 'kyoshin-detection', false, OPEN_REALTIME)
-          notifiedLevelRef.current = kyoshinLevel(effectiveKyoshinMaxIndex)
+          notifiedLevelRef.current = kyoshinLevel(confirmedMaxIndex)
         }
         // 読み上げは確定の立ち上がりで 1 回だけ（2026-10-31 ユーザー選択「地名だけ・1回 (Recommended)」。
         // 強まったときは更新音だけ）。発表中の緊急地震速報の P 波が既に届いていた揺れは読まない
@@ -1087,7 +1068,7 @@ export function useKyoshinAlerts(deps: KyoshinAlertsDeps): { resetForReplay: () 
     }
     prevConfirmedRef.current = confirmed
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 音の再鳴を安定させるため依存は限定する
-  }, [confirmed, stalled, effectiveKyoshinMaxIndex, settings.soundEnabled, settings.notifyDetection])
+  }, [confirmed, stalled, confirmedMaxIndex, settings.soundEnabled, settings.notifyDetection])
 
   // 可能性（likely）発生時の早期反応: タブ切替＋タイトル変更＋控えめな候補音のみ
   // （ブラウザ通知・フル音は確定時まで行わない）。確定（confirmed）に昇格した場合は上の
@@ -1113,71 +1094,75 @@ export function useKyoshinAlerts(deps: KyoshinAlertsDeps): { resetForReplay: () 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 依存集合は検知開始エフェクトに合わせて絞る
   }, [candidate, confirmed, settings.soundEnabled])
 
-  // likely/confirmed 中の音再鳴ロジック（同一地震の揺れ強まり）
-  // - 過去最大レベルを超えたとき（新たな最大）→ 音を鳴らす
-  // - ピーク後に一度落ちてから再上昇したとき（再エスカレーション）→ 音を鳴らす
-  // 生インデックスではなく音レベル（0〜9）で比較することで、フレーム間の微細な数値変動による誤再鳴を防ぐ。
-  // 「未観測」は -1 で表す（0 は有効な音レベルのため）。likely 中もリセットせず追跡を続けることで、
-  // likely→confirmed の遷移で「最初から高いレベルで確定した」場合も正しく「レベルが上がった」と
-  // 検出できる（likely 中に基準値が育っているため）。confirmed か candidate のどちらもなくなったら
-  // 追跡を打ち切る。音量は confirmed 中のみ通常、likely 中は控えめ（CANDIDATE_SOUND_GAIN_SCALE）にし、
-  // まだ確定していない検知に確信度以上の大きさで反応しないようにする。
-  const maxSoundLevelRef = useRef(-1)
-  const postPeakMinLevelRef = useRef(-1)
-  /**
-   * 確定（confirmed）中に揺れが強まったら、揺れ検知の通知を同じ札（`kyoshin-detection`）で書き換える
-   * （2026-10-22 ユーザー選択「強まったら通知し直す (Recommended)」）。文面は確定したときと同じで、最大リアルタイム震度だけが
-   * 新しい値になる。**揺れの可能性（likely）では出さない**（likely での通知は今のまま行わない。同じ選択）。
-   */
-  const renotifyStronger = (confirmedNow: boolean) => {
-    if (!confirmedNow || !notificationAllowed(settings, 'detection')) return
-    // 通知を出していない揺れ（この揺れで出していない・前の段と同じ）には出さない（→ `notifiedLevelRef`）
-    const level = kyoshinLevel(effectiveKyoshinMaxIndex)
-    if (notifiedLevelRef.current < 0 || level <= notifiedLevelRef.current) return
-    const m = messagesRef.current
-    const label = kyoshinDetectionScaleText(effectiveKyoshinMaxIndex, m.formats) ?? '?'
-    showBrowserNotification(m.alertText.kyoshinDetected, m.alertText.kyoshinMax(label), 'kyoshin-detection', false, OPEN_REALTIME)
-    notifiedLevelRef.current = level
-  }
+  const updateIndex = updatePeak?.index ?? -1
+  const highestUpdateLevelRef = useRef(-1)
+  const lowestSinceUpdateRef = useRef(-1)
+  const repeatPendingRef = useRef<{ level: number; ms: number } | null>(null)
+
   useEffect(() => {
     if (!confirmed && !candidate) {
-      maxSoundLevelRef.current = -1
-      postPeakMinLevelRef.current = -1
+      highestUpdateLevelRef.current = -1
+      lowestSinceUpdateRef.current = -1
+      repeatPendingRef.current = null
       return
     }
-    const gainScale = confirmed ? 1 : CANDIDATE_SOUND_GAIN_SCALE
-    const currLevel = kyoshinLevel(effectiveKyoshinMaxIndex)
-    const prevMaxLevel = maxSoundLevelRef.current
-    if (currLevel > prevMaxLevel) {
-      maxSoundLevelRef.current = currLevel
-      postPeakMinLevelRef.current = currLevel
-      if (prevMaxLevel >= 0) {
-        log.info(`[tab] realtime を要求 (揺れ検知レベルアップ level=${prevMaxLevel}→${currLevel} confirmed=${confirmed})`)
-        setActiveTab('realtime')
-        requestShakeFocus()
-        if (settings.soundEnabled) {
-          playKyoshinUpdateSound(effectiveKyoshinMaxIndex, gainScale)
-          updateSoundLengthThisCommitRef.current = kyoshinUpdateSoundLengthMs(effectiveKyoshinMaxIndex)
-        }
-        renotifyStronger(confirmed)
-      }
-    } else if (currLevel < postPeakMinLevelRef.current) {
-      postPeakMinLevelRef.current = currLevel
-    } else if (currLevel > postPeakMinLevelRef.current) {
-      const prevMinLevel = postPeakMinLevelRef.current
-      maxSoundLevelRef.current = currLevel
-      postPeakMinLevelRef.current = currLevel
-      log.info(`[tab] realtime を要求 (揺れ検知再エスカレーション level=${prevMinLevel}→${currLevel} confirmed=${confirmed})`)
-      setActiveTab('realtime')
-      requestShakeFocus()
-      if (settings.soundEnabled) {
-        playKyoshinUpdateSound(effectiveKyoshinMaxIndex, gainScale)
-        updateSoundLengthThisCommitRef.current = kyoshinUpdateSoundLengthMs(effectiveKyoshinMaxIndex)
-      }
-      renotifyStronger(confirmed)
+    if (stalled || updateIndex < 0) {
+      // 欠測を揺れの低下にも上昇の継続にも数えない。
+      repeatPendingRef.current = null
+      return
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 音の再鳴を安定させるため依存は限定する
-  }, [effectiveKyoshinMaxIndex, confirmed, candidate, settings.soundEnabled])
+
+    const level = kyoshinLevel(updateIndex)
+    const highest = highestUpdateLevelRef.current
+    const lowest = lowestSinceUpdateRef.current
+    if (highest < 0) {
+      // 最初のフレームは比較の基準。開始音は上の処理が鳴らす。
+      highestUpdateLevelRef.current = level
+      lowestSinceUpdateRef.current = level
+      return
+    }
+    if (level <= lowest) {
+      lowestSinceUpdateRef.current = level
+      repeatPendingRef.current = null
+      return
+    }
+
+    const newPeak = level > highest
+    if (!newPeak) {
+      if (updateObservedIndex < 0 || kyoshinLevel(updateObservedIndex) < level) {
+        repeatPendingRef.current = null
+        return
+      }
+      // この揺れですでに届いた段へ戻る場合は、同じ段以上が連続する2秒を確認してから鳴らす。
+      // 同じデータ時刻の描き直しや、取得が飛んだ前後の秒は2秒として数えない。
+      const ms = Date.parse(dataTime)
+      const pending = repeatPendingRef.current
+      if (!pending || level < pending.level || ms - pending.ms !== 1000) {
+        repeatPendingRef.current = Number.isFinite(ms) ? { level, ms } : null
+        return
+      }
+    }
+
+    highestUpdateLevelRef.current = Math.max(highest, level)
+    lowestSinceUpdateRef.current = level
+    repeatPendingRef.current = null
+    log.info(`[tab] realtime を要求 (揺れ検知${newPeak ? 'レベルアップ' : '再エスカレーション'} level=${lowest}→${level} confirmed=${confirmed})`)
+    setActiveTab('realtime')
+    if (confirmed && updatePeak) requestShakeFocus(updatePeak)
+    if (settings.soundEnabled) {
+      playKyoshinUpdateSound(updateIndex, confirmed ? 1 : CANDIDATE_SOUND_GAIN_SCALE)
+      updateSoundLengthThisCommitRef.current = kyoshinUpdateSoundLengthMs(updateIndex)
+    }
+    // 通知は開始時に表示した震度を超えたときだけ書き換える。
+    if (confirmed && notifiedLevelRef.current >= 0 && level > notifiedLevelRef.current
+      && notificationAllowed(settings, 'detection')) {
+      const m = messagesRef.current
+      const label = kyoshinDetectionScaleText(updateIndex, m.formats) ?? '?'
+      showBrowserNotification(m.alertText.kyoshinDetected, m.alertText.kyoshinMax(label), 'kyoshin-detection', false, OPEN_REALTIME)
+      notifiedLevelRef.current = level
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 揺れのフレームと音声設定の変化で評価する
+  }, [confirmed, candidate, dataTime, stalled, updateIndex, updateObservedIndex, settings.soundEnabled])
 
   // 別地点の地震: 検知中に、既存の確定地域から `isSameEarthquake` の閾値より離れた新地域が
   // 確定したら発報する（Scratch 前身のグリッド単位発報に相当。グローバル真偽の
@@ -1255,7 +1240,7 @@ export function useKyoshinAlerts(deps: KyoshinAlertsDeps): { resetForReplay: () 
     const delayMs = Math.max(ttsDelayFor('kyoshin'), updateLength)
     for (const item of items) speakPendingDetection(item, delayMs)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 上の効果と同じ描き直しで走らせるための依存
-  }, [confirmed, stalled, effectiveKyoshinMaxIndex, candidate, settings.soundEnabled, settings.notifyDetection, dataTime])
+  }, [confirmed, stalled, confirmedMaxIndex, candidate, settings.soundEnabled, settings.notifyDetection, dataTime, updateIndex, updateObservedIndex])
 
   /**
    * 積んだ読み上げ 1 件を予約する。区域名はカードと同じ決め方（点の数×強さ。→ `dominantRegionName`）。
@@ -1340,11 +1325,13 @@ export function useKyoshinAlerts(deps: KyoshinAlertsDeps): { resetForReplay: () 
    * 抑え込まれる。
    *
    * **他の記憶はここで触らない。** 検知が途絶した理由（`lostWhileStalledRef` /
-   * `shocksBeforeStallRef`）と音量の山（`maxSoundLevelRef` / `postPeakMinLevelRef`）は、
-   * 時間軸が変われば確定検知がいったん消えるので、そのときの経路で揃う。
+   * `shocksBeforeStallRef`）は、時間軸が変わって確定検知が消えたときに揃う。
    */
   const resetForReplay = useCallback(() => {
     regionStateRef.current = createAlertRegionState()
+    highestUpdateLevelRef.current = -1
+    lowestSinceUpdateRef.current = -1
+    repeatPendingRef.current = null
     // 別地点として鳴らしたフレームの時刻も落とす（巻き戻した先の同じ時刻で、2 つ目の合図を誤って抑えない）
     regionFiredAtRef.current = null
     // 検知音を鳴らし済みの速報の鍵も落とす（同じ速報を再生し直したとき、立ち上がりの検知音を省かない）

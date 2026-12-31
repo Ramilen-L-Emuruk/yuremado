@@ -54,11 +54,14 @@ const POINTS: DetectedPoint[] = [
 ]
 const AT = '2026-01-01T12:00:30Z'
 
+const peakPoint = (index: number) => ({ key: 'peak', lat: 37.45, lng: 137.15, index })
+
 function makeDeps(over: Partial<KyoshinAlertsDeps> = {}): KyoshinAlertsDeps {
   return {
     confirmed: false,
     candidate: false,
-    candidateMaxIndex: 0,
+    updatePeak: null,
+    updateObservedIndex: over.updatePeak?.stale ? -1 : over.updatePeak?.index ?? -1,
     confirmedShocks: [],
     dataTime: AT,
     stalled: false,
@@ -149,8 +152,8 @@ describe('useKyoshinAlerts: 揺れ検知の読み上げ', () => {
   it('[正] 確定と同じ瞬間に震度更新音も鳴ったら、長い方まで待つ', () => {
     // 揺れの可能性（段 2）から始め、段 7 で確定する —— 確定の瞬間に段が上がり更新音が鳴る
     const speak = drive(
-      { candidate: true, candidateMaxIndex: 9 },
-      { candidate: true, candidateMaxIndex: 9, confirmed: true, confirmedShocks: [{ ...NOTO, index: 19 }] },
+      { candidate: true, updatePeak: peakPoint(9) },
+      { candidate: true, updatePeak: peakPoint(19), confirmed: true, confirmedShocks: [{ ...NOTO, index: 19 }] },
     )
     expect(speak).toHaveBeenCalledTimes(1)
     const longer = Math.max(ttsDelayFor('kyoshin'), kyoshinUpdateSoundLengthMs(19))
